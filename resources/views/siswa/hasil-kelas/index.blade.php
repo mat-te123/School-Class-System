@@ -8,29 +8,6 @@
                 Lihat hasil seleksi dan penempatan kelas Anda
             </span>
         </div>
-
-        <div class="flex flex-row items-center gap-4">
-            <div
-                class="cursor-pointer rounded-lg border border-slate-200 bg-slate-50 p-2 transition-all duration-300 ease-in-out hover:bg-slate-200">
-                <img src="{{ asset('Icon/Bell_light.svg') }}" alt="notification icon" class="h-6 w-6" />
-            </div>
-            @php
-                $siswa = auth('siswa')->user();
-                $initials = collect(explode(' ', $siswa?->nama_lengkap ?? 'Siswa'))
-                    ->map(fn($word) => strtoupper(substr($word, 0, 1)))
-                    ->join('');
-            @endphp
-            <div
-                class="flex flex-row items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 transition-all duration-300 ease-in-out hover:bg-slate-200">
-                <div
-                    class="flex h-7 w-7 items-center justify-center rounded-full bg-black p-1 text-sm font-bold leading-4 text-white">
-                    {{ $initials }}
-                </div>
-                <span class="text-xs font-semibold leading-4">
-                    {{ $siswa?->nama_lengkap ?? 'Siswa' }}
-                </span>
-            </div>
-        </div>
     </div>
 
     <div class="grid grid-cols-2 gap-4 px-8 py-6">
@@ -60,34 +37,6 @@
                 </span>
             </div>
         </div>
-
-        {{-- <div class="flex flex-col gap-4 rounded-lg border border-[#D1D5DB] bg-[#F9FAFB] p-5">
-            <div class="border-b border-gray-300 pb-3">
-                <h2 class="text-xl font-semibold leading-6">Ringkasan Hasil Seleksi</h2>
-                <p class="mt-1 text-sm font-medium leading-5 text-slate-500">
-                    Detail hasil penempatan kelas Anda.
-                </p>
-            </div>
-
-            <div class="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
-                @php
-                    $details = [
-                        'Kelas diterima' => $hasil->paketMenuPilihan?->nama_menu ?? '-',
-                        'Mekanisme' => $hasil->mekanisme ?? '-',
-                        'Skor penempatan' => $hasil->skor_penempatan ?? '-',
-                        'Rata-rata 6 mata pelajaran' => $hasil->rata_6_mapel ?? '-',
-                        'Peringkat pada pilihan' => $hasil->rank_pada_pilihan ?? '-',
-                        'Tanggal diproses' => $hasil->tanggal_diproses?->format('d M Y H:i') ?? '-',
-                    ];
-                @endphp
-                @foreach ($details as $label => $value)
-                    <div class="flex flex-col gap-1">
-                        <span class="text-sm text-slate-500">{{ $label }}</span>
-                        <span class="text-base font-semibold">{{ $value }}</span>
-                    </div>
-                @endforeach
-            </div>
-        </div> --}}
         @php
             $Penilaian = [
                 'Skor Penempatan' => $hasil->skor_penempatan ?? '-',

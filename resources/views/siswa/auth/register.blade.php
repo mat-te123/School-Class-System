@@ -8,18 +8,12 @@
     <title>Register Siswa</title>
     <script src="https://cdn.tailwindcss.com"></script>
     <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
+    <link rel="stylesheet" href="{{ asset('css/app.css') }}">
+    <link rel="icon" type="image/x-icon" href="{{ asset('favicon.svg') }}">
 </head>
 
 <body
     class="relative flex flex-col bg-[linear-gradient(136deg,#E5E7EB_24.53%,#9CA3AF_95.42%)] h-screen w-screen items-center justify-center">
-    {{-- Pesan Error Validasi --}}
-    @if ($errors->any())
-        <div x-data="{ show: true }" x-show="show" x-transition x-init="setTimeout(() => show = false, 2000)"
-            class=" bg-red-100 border border-red-400 text-red-700 px-4 py-3 rounded-lg text-sm absolute top-4 left-3/5 transform translate-y-1 w-fit">
-            {{ $errors->first() }}
-        </div>
-    @endif
-
     @if (session('step') === 2)
         <div x-data="{ show: true }" x-show="show" x-transition x-init="setTimeout(() => show = false, 2000)"
             class="absolute top-4 left-3/5 transform translate-y-1 w-fit bg-blue-100 border border-blue-400 text-blue-700 px-4 py-3 rounded-lg text-sm">
@@ -31,8 +25,22 @@
     <div class="bg-white flex flex-col items-center justify-start p-8 gap-6 rounded-lg shadow-2xl max-w-md w-full"
         x-data="{
             showPassword: false,
-            togglePasswordVisibility() {
-                this.showPassword = !this.showPassword;
+            showConfirmPassword: false,
+            togglePasswordVisibility(object) {
+                this[object] = !this[object];
+            },
+            checkPasswordMatch() {
+                const errorMessage = document.getElementById('password-error');
+                const password = document.getElementById('fpassword').value;
+                const confirmInput = document.getElementById('fpassword_confirmation');
+        
+                if (confirmInput.value && password !== confirmInput.value) {
+                    confirmInput.setCustomValidity('Password tidak cocok.');
+                    errorMessage.classList.remove('hidden'); // Tampilkan pesan error
+                } else {
+                    confirmInput.setCustomValidity('');
+                    errorMessage.classList.add('hidden'); // Sembunyikan pesan error
+                }
             }
         }">
 
@@ -65,6 +73,8 @@
             <div class="flex flex-col gap-1">
                 <label for="fnisn" class="text-sm leading-4 font-semibold">
                     NISN
+                    <span class="text-red-500"> * </span>
+
                 </label>
                 <input name="nisn" id="fnisn" type="text" placeholder="Masukkan NISN" required
                     value="{{ old('nisn', $siswa->nisn ?? '') }}" {{ $step === 2 ? 'readonly' : '' }}
@@ -86,6 +96,7 @@
                     <div class="flex flex-col gap-1 w-full">
                         <label for="fjenis_kelamin" class="text-sm leading-4 font-semibold">
                             Jenis Kelamin
+                            <span class="text-red-500"> * </span>
                         </label>
                         <select name="jenis_kelamin" id="fjenis_kelamin" required
                             class="border border-black rounded-lg py-1 px-4">
@@ -102,6 +113,8 @@
                     <div class="flex flex-col gap-1 w-full">
                         <label for="ftanggal_lahir" class="text-sm leading-4 font-semibold">
                             Tanggal Lahir
+                            <span class="text-red-500"> * </span>
+
                         </label>
                         <input name="tanggal_lahir" id="ftanggal_lahir" type="date" required
                             value="{{ old('tanggal_lahir') }}" class="border border-black rounded-lg py-1 px-4">
@@ -112,6 +125,8 @@
                 <div class="flex flex-col gap-1">
                     <label for="fangkatan" class="text-sm leading-4 font-semibold">
                         Angkatan
+                        <span class="text-red-500"> * </span>
+
                     </label>
                     <select name="angkatan" id="fangkatan" required class="border border-black rounded-lg py-1 px-4">
                         @for ($i = $year - 2; $i <= $year; $i++)
@@ -125,41 +140,57 @@
                 <div class="flex flex-col gap-1">
                     <label for="fpassword" class="text-sm leading-4 font-semibold">
                         Password
+                        <span class="text-red-500"> * </span>
+
                     </label>
                     <div class="relative w-full">
-                        <input name="password" id="fpassword" :type="showPassword ? 'text' : 'password'"
-                            placeholder="******" required class="w-full border border-black rounded-lg py-1 px-4 pr-10">
+                        <input name="password" id="fpassword" :type="showPassword ? 'text' : 'password'" minlength="8"
+                            placeholder="******" required class="w-full border border-black rounded-lg py-1 px-4 pr-10"
+                            @input="checkPasswordMatch()">
                         <img :src="showPassword ? '{{ asset('Icon/Eye_fill.svg') }}' :
                             '{{ asset('Icon/Eye_close.svg') }}'"
                             alt="Toggle Password Visibility"
                             class="w-5 h-5 absolute right-3 top-1/2 -translate-y-1/2 cursor-pointer"
-                            @click="togglePasswordVisibility()">
+                            @click="togglePasswordVisibility('showPassword')">
                     </div>
+                    <small class="text-gray-500">Password harus minimal 8 karakter.</small>
+
                 </div>
 
                 <div class="flex flex-col gap-1">
                     <label for="fpassword_confirmation" class="text-sm leading-4 font-semibold">
                         Konfirmasi Password
+                        <span class="text-red-500"> * </span>
+
                     </label>
-                    <input name="password_confirmation" id="fpassword_confirmation"
-                        :type="showPassword ? 'text' : 'password'" placeholder="******" required
-                        class="border border-black rounded-lg py-1 px-4">
+                    <div class="relative w-full">
+                        <input name="password_confirmation" id="fpassword_confirmation" minlength="8"
+                            :type="showConfirmPassword ? 'text' : 'password'" placeholder="******" required
+                            @input="checkPasswordMatch()" class="w-full border border-black rounded-lg py-1 px-4">
+                        <img :src="showConfirmPassword ? '{{ asset('Icon/Eye_fill.svg') }}' :
+                            '{{ asset('Icon/Eye_close.svg') }}'"
+                            alt="Toggle Password Visibility"
+                            class="w-5 h-5 absolute right-3 top-1/2 -translate-y-1/2 cursor-pointer"
+                            @click="togglePasswordVisibility('showConfirmPassword')">
+                    </div>
+                    <small id="password-error" class="hidden text-red-500">Password tidak cocok.</small>
                 </div>
             @endif
 
             <div class="flex flex-row gap-2 w-full mt-2">
-                <a class="w-full text-center bg-white text-[#1E293B] border border-[#1E293B] text-lg py-1 font-medium rounded-lg shadow-inner hover:scale-105 hover:bg-gray-50 transition-all duration-300"
+                <a class="negative-primary-button"
                     href="{{ $step === 2 ? route('siswa.register.form') : route('siswa.login.form') }}">
                     {{ $step === 2 ? 'Batal' : 'Kembali' }}
                 </a>
-                <button
-                    class="w-full bg-[#1E293B] text-lg py-1 text-white font-medium border border-gray-400 rounded-lg shadow-inner hover:scale-105 hover:bg-gray-700 transition-all duration-300"
-                    type="submit">
+                <button class="primary-button" type="submit">
                     {{ $step === 2 ? 'Daftar' : 'Cek NISN' }}
                 </button>
             </div>
         </form>
     </div>
+    <x-flash-message />
+
+
 </body>
 
 </html>

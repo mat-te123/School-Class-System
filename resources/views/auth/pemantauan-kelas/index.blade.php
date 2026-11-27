@@ -1,4 +1,4 @@
-<x-app-layout title="Pendaftaran Pilihan">
+<x-app-layout title="Daftar Pilihan Siswa">
     <div class="flex flex-1 flex-col" x-data="{
         showConfirmModal: false,
         showDownloadModal: false,
@@ -6,10 +6,10 @@
     }" @keydown.escape.window="showDownloadModal = false">
 
         <div class="flex flex-col py-6 px-8 border border-b-black">
-            <h1 class="text-3xl leading-9 font-semibold">
+            <h1 class="mainTitle">
                 Daftar Pilihan Siswa
             </h1>
-            <span class="text-sm leading-5 font-medium">
+            <span class="subTitle">
                 Kelola daftar pilihan siswa yang telah mengisi formulir pendaftaran
             </span>
         </div>
@@ -38,8 +38,7 @@
                     ];
                 @endphp
                 @foreach ($items as $key => $value)
-                    <div
-                        class="bg-gray-50 shadow-2xl shadow-black/10 flex flex-col p-4 border border-gray-300 rounded-lg gap-2 w-fit">
+                    <div class="bg-gray-50  flex flex-col p-4 border border-gray-300 rounded-lg gap-2 w-fit">
                         <div class="flex flex-col border-l border-green-600 px-4">
                             <span class="text-lg font-semibold">{{ $value['title'] }}</span>
                             <span class="text-base font-normal">{{ $value['count'] }} siswa</span>
@@ -47,34 +46,37 @@
                     </div>
                 @endforeach
             </div>
-            <h2 class="text-base font-semibold leading-6">
-                Ringkasan Data Perkelas
-            </h2>
+
 
             @php
                 $detailPaketCollection = collect($summary['detail_paket']);
             @endphp
 
+            @if (!$paketMenu->isEmpty())
+                <h2 class="text-base font-semibold leading-6">
+                    Ringkasan Data Perkelas
+                </h2>
+                <div class="flex flex-row w-full justify-start gap-8">
 
-            <div class="flex flex-row w-full justify-start gap-8">
-
-                @foreach ($paketMenu as $paket)
-                    @php
-                        $detail = $detailPaketCollection->firstWhere('id', $paket->id);
-                        $total = $detail->total ?? 0;
-                    @endphp
+                    @foreach ($paketMenu as $paket)
+                        @php
+                            $detail = $detailPaketCollection->firstWhere('id', $paket->id);
+                            $total = $detail->total ?? 0;
+                        @endphp
 
 
-                    <div
-                        class="shadow-2xl shadow-black/10 flex flex-col p-4 border border-gray-300 rounded-lg gap-2 w-fit">
-                        <div class="flex flex-col border-l border-green-600 px-4">
-                            <span class="text-lg font-semibold">{{ $paket->nama_menu }}</span>
-                            <span class="text-base font-normal">{{ $total }} siswa</span>
+                        <div
+                            class="shadow-2xl shadow-black/10 flex flex-col p-4 border border-gray-300 rounded-lg gap-2 w-fit">
+                            <div class="flex flex-col border-l border-green-600 px-4">
+                                <span class="text-lg font-semibold">{{ $paket->nama_menu }}</span>
+                                <span class="text-base font-normal">{{ $total }} siswa</span>
+                            </div>
                         </div>
-                    </div>
-                @endforeach
+                    @endforeach
 
-            </div>
+                </div>
+            @endif
+
             <div class="flex flex-row w-full justify-between items-end">
                 <div class="flex flex-col w-full ">
                     <h2 class="text-xl font-semibold">
@@ -85,14 +87,12 @@
                     </span>
                 </div>
                 <div class="flex gap-2">
-                    <button type="button" @click="showDownloadModal = true"
-                        class="negative-primary-button w-fit whitespace-nowrap">
-                        Download data
-                    </button>
-                    <button type="button" @click="showConfirmModal = true"
-                        class="primary-button w-fit whitespace-nowrap">
-                        Proses Data
-                    </button>
+                    @if (!$siswaSudahMemilih->isEmpty())
+                        <button type="button" @click="showDownloadModal = true"
+                            class="negative-primary-button w-fit whitespace-nowrap">
+                            Download data
+                        </button>
+                    @endif
                 </div>
             </div>
 
@@ -182,9 +182,18 @@
                         <tbody>
                             @if ($siswaSudahMemilih->isEmpty())
                                 <tr class="h-full">
-                                    <td colspan="6"
-                                        class="h-full border border-gray-200 bg-white py-4 text-center align-middle">
-                                        Belum ada siswa yang memilih.
+                                    <td colspan="6" class="text-center py-6">
+                                        <div class="flex flex-col items-center justify-center py-12 px-2  ">
+                                            <h3 class="mainTitle text-lg">
+                                                Data tidak ditemukan
+
+                                            </h3>
+
+                                            <p class="subTitle text-sm">
+                                                Belum ada siswa yang memilih kelas
+                                            </p>
+
+                                        </div>
                                     </td>
                                 </tr>
                             @else
@@ -216,19 +225,35 @@
                         <tbody>
                             @if ($siswaBelumMemilih->isEmpty())
                                 <tr>
-                                    <td colspan="6"
-                                        class="h-full border border-gray-200 bg-white py-4 text-center align-middle">
-                                        Semua siswa telah memilih kelas.
+                                    <td colspan="6" class="text-center py-6">
+                                        <div class="flex flex-col items-center justify-center py-12 px-2  ">
+                                            <h3 class="mainTitle text-lg">
+                                                Data tidak ditemukan
+
+                                            </h3>
+
+                                            <p class="subTitle text-sm">
+                                                Semua siswa sudah memilih kelas
+                                            </p>
+
+                                        </div>
                                     </td>
                                 </tr>
                             @endif
                             @foreach ($siswaBelumMemilih as $index => $item)
-                                <tr>
+                                <tr class="group">
                                     <th>
                                         {{ $index + 1 }}
                                     </th>
                                     <td>
-                                        {{ $item->nama_lengkap }}
+                                        <div class="flex flex-row items-center gap-2 lowercase justify-between">
+                                            {{ $item->nama_lengkap }}
+                                            <a href="{{ route('siswa.show', $item->id) }}"
+                                                class="opacity-0 group-hover:opacity-100 bg-white hover:bg-gray-300 rounded-lg p-1 transition-all duration-100 ease-in-out active:scale-110 active:shadow-lg">
+                                                <img src="{{ asset('Icon/Arrow_down.svg') }}" alt="Arrow icon"
+                                                    class="w-4 h-4">
+                                            </a>
+                                        </div>
                                     </td>
                                     <td>
                                         {{ $item->nisn }}
@@ -293,7 +318,7 @@
 
 
         </div>
-        <div x-show="showConfirmModal"
+        {{-- <div x-show="showConfirmModal"
             class="flex flex-col fixed top-0 left-0 w-full h-full bg-black/50 z-50 justify-center items-center"
             style="display: none;">
             <div class="flex flex-col bg-white rounded-lg p-6 gap-4 w-[36rem]" @click.away="showConfirmModal = false">
@@ -323,7 +348,7 @@
             </div>
 
 
-        </div>
+        </div> --}}
     </div>
 
 </x-app-layout>

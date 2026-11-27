@@ -3,8 +3,7 @@
         $btn_primary = 'bg-blue-500 hover:bg-blue-600 text-white text-xs rounded-lg py-2 px-4 transition';
     @endphp
 
-    <form :action="updateUrl" method="POST" class="flex flex-col gap-3" novalidate
-        @submit.prevent="if (confirm('Apakah Anda yakin ingin mengubah data periode ini?')) { $el.submit(); }">
+    <form :action="updateUrl" method="POST" class="flex flex-col gap-3" novalidate>
         @csrf
         @method('PUT')
 
@@ -52,13 +51,13 @@
             <div class="flex flex-col gap-1 w-full">
                 <label for="ftanggal_buka_edit" class="text-sm leading-4 font-semibold">Tanggal Buka</label>
                 <input name="tanggal_buka" id="ftanggal_buka_edit" type="date"
-                    class="border border-black rounded-lg py-1 px-4 text-base w-fit" x-model="Data.tanggal_buka">
+                    class="border border-black rounded-lg py-1 px-4 text-base w-full" x-model="Data.tanggal_buka">
             </div>
 
-            <div class="flex flex-col gap-1 w-12.5">
+            <div class="flex flex-col gap-1 w-full">
                 <label for="ftanggal_tutup_edit" class="text-sm leading-4 font-semibold">Tanggal Tutup</label>
                 <input name="tanggal_tutup" id="ftanggal_tutup_edit" type="date"
-                    class="border border-black rounded-lg py-1 px-4 text-base w-12.5" x-model="Data.tanggal_tutup">
+                    class="border border-black rounded-lg py-1 px-4 text-base w-full" x-model="Data.tanggal_tutup">
             </div>
         </div>
 
@@ -73,7 +72,7 @@
         </div>
 
 
-        <div class="flex flex-row justify-end mt-4">
+        <div class="flex flex-row justify-end mt-4 gap-4">
             <button type="button" class="text-red-600 py-1 px-2 text-sm" @click="showupdateModal = false">
                 Batal
             </button>

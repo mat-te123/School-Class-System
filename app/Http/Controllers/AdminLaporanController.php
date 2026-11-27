@@ -29,6 +29,22 @@ class AdminLaporanController extends Controller
 
         $request->merge(['periode_id' => $periodeId]);
 
+        $periodeList = PeriodePendaftaran::orderByDesc('tanggal_tutup')->get(['id', 'nama_periode']);
+
+        $periodeId = $request->filled('periode_id')
+        ? $request->input('periode_id')
+        : $periodeList->first()?->id;
+
+        $request->merge(['periode_id' => $periodeId]);
+
+        if ($periodeList->isEmpty()) {
+            $periodePaketList = collect();
+        } else {
+            $periodePaketList = $periodeId
+                ? PaketMenuPilihan::getKelasNameByPeriod($request->input('periode_id', $periodeList->first()?->id ?? null))
+                : collect();
+        }
+
         $validated = $request->validate([
             'periode_id' => ['nullable', 'uuid', Rule::exists('periode_pendaftaran', 'id')->withoutTrashed()],
             'paket_id' => 'nullable|uuid|exists:paket_menu_pilihan,id',
@@ -93,6 +109,22 @@ class AdminLaporanController extends Controller
 
         $request->merge(['periode_id' => $periodeId]);
 
+        $periodeList = PeriodePendaftaran::orderByDesc('tanggal_tutup')->get(['id', 'nama_periode', 'max_pilihan_siswa']);
+
+        $periodeId = $request->filled('periode_id')
+            ? $request->input('periode_id')
+            : $periodeList->first()?->id;
+
+        $request->merge(['periode_id' => $periodeId]);
+
+        if ($periodeList->isEmpty()) {
+            $periodePaketList = collect();
+        } else {
+            $periodePaketList = $periodeId
+                ? PaketMenuPilihan::getKelasNameByPeriod($request->input('periode_id', $periodeList->first()?->id ?? null))
+                : collect();
+        }
+
         $validated = $request->validate([
             'periode_id' => ['nullable', 'uuid', Rule::exists('periode_pendaftaran', 'id')->withoutTrashed()],
             'paket_id' => 'nullable|uuid|exists:paket_menu_pilihan,id',
@@ -139,7 +171,7 @@ class AdminLaporanController extends Controller
 
         $periodePaketList = $periodeId === null ? collect() : PaketMenuPilihan::getKelasNameByPeriod($periodeId);
         $kelasAsalList = KelasAsal::orderBy('nama_kelas')->get(['id', 'nama_kelas']);
-        $selectedPeriode = $periodeList->firstWhere('id', $periodeId);
+        $selectedPeriode = $periodeList->firstWhere('id', $periodeId) ?? $periodeList->first();
 
         return view('auth.laporan.pemantauan-kelas.index', compact(
             'results',
@@ -218,6 +250,12 @@ class AdminLaporanController extends Controller
 
         $request->merge(['periode_id' => $periodeId]);
 
+        $periodeId = $request->filled('periode_id')
+        ? $request->input('periode_id')
+        : PeriodePendaftaran::latest('tanggal_tutup')->value('id');
+
+        $request->merge(['periode_id' => $periodeId]);
+
         $validated = $request->validate([
             'periode_id' => 'required|uuid|exists:periode_pendaftaran,id',
             'paket_id' => 'nullable|uuid|exists:paket_menu_pilihan,id',
@@ -279,6 +317,12 @@ class AdminLaporanController extends Controller
     public function exportMinatSiswa(Request $request)
     {
         $this->ensureAdmin('laporan');
+
+        $periodeId = $request->filled('periode_id')
+        ? $request->input('periode_id')
+        : PeriodePendaftaran::latest('tanggal_tutup')->value('id');
+
+        $request->merge(['periode_id' => $periodeId]);
 
         $periodeId = $request->filled('periode_id')
         ? $request->input('periode_id')

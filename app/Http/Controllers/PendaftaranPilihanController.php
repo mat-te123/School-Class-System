@@ -576,11 +576,8 @@ class PendaftaranPilihanController extends Controller
 
         RunPlacementJob::dispatch($pendaftaran->periode_pendaftaran_id);
 
-        return $this->handleWriteResponse($request, [
-            'success' => true,
-            'message' => 'Berhasil menyimpan 3 paket menu pilihan prioritas Anda.',
-            'data' => $pendaftaran,
-        ], 201);
+        return redirect()->route('siswa.paket-menu-aktif.index', ['id' => $pendaftaran->periode_pendaftaran_id])
+            ->with('success', 'Pilihan paket prioritas Anda berhasil disubmit. Silakan tunggu hasil penempatan.');
     }
 
     /**
@@ -970,6 +967,20 @@ class PendaftaranPilihanController extends Controller
             ->first();
 
         if ($existingPendaftaran) {
+            $existingIds = $existingPendaftaran->detailPendaftaran
+                ->sortBy('urutan_pilihan')
+                ->pluck('paket_menu_pilihan_id')
+                ->values()
+                ->all();
+
+            if ($existingIds === $pilihanIds) {
+                return $this->handleWriteResponse($request, [
+                    'success' => true,
+                    'message' => 'Tidak ada perubahan pada pilihan kelas.',
+                    'data' => $existingPendaftaran,
+                ]);
+            }
+
             $pendaftaran = DB::transaction(function () use ($existingPendaftaran, $pilihanIds) {
                 foreach ($existingPendaftaran->detailPendaftaran as $detail) {
                     PaketMenuPilihan::where('id', $detail->paket_menu_pilihan_id)->decrement('kuota_terisi');

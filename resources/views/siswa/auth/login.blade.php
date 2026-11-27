@@ -8,6 +8,8 @@
     <title>Login Siswa</title>
     <script src="https://cdn.tailwindcss.com"></script>
     <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
+    <link rel="stylesheet" href="{{ asset('css/app.css') }}">
+    <link rel="icon" type="image/x-icon" href="{{ asset('favicon.svg') }}">
 </head>
 
 <body
@@ -15,33 +17,7 @@
     x-data="{
         showError: true
     }">
-    @if ($errors->any())
-        <div class="absolute top-4 left-1/2 transform -translate-x-1/2 w-fit bg-red-100 border border-red-400 text-red-700 px-4 py-3 rounded-lg text-sm flex flex-row items-center gap-2"
-            x-show="showError">
-            {{ $errors->first() }}
-            <div class="cursor-pointer">
-                <svg viewBox="0 0 10 10" width="0.75em" height="0.75em" stroke="currentColor" stroke-width="2"
-                    @click="showError = false">
-                    <line x1="1" y1="1" x2="9" y2="9" />
-                    <line x1="9" y1="1" x2="1" y2="9" />
-                </svg>
-            </div>
-        </div>
-    @endif
-
-    @if (session('success'))
-        <div x-data="{ show: true }" x-show="show" x-transition x-init="setTimeout(() => show = false, 4000)"
-            class="absolute top-4 left-1/2 transform -translate-x-1/2 w-fit bg-emerald-100 border border-emerald-400 text-emerald-900 px-4 py-3 rounded-lg text-sm flex flex-row items-center gap-2">
-            ✅ {{ session('success') }}
-            <div class="cursor-pointer">
-                <svg viewBox="0 0 10 10" width="0.75em" height="0.75em" stroke="currentColor" stroke-width="2"
-                    @click="show = false">
-                    <line x1="1" y1="1" x2="9" y2="9" />
-                    <line x1="9" y1="1" x2="1" y2="9" />
-                </svg>
-            </div>
-        </div>
-    @endif
+    <x-flash-message />
     <div class="bg-white flex flex-col items-center justify-content-start p-8 gap-6 rounded-lg shadow-2xl"
         x-data="{
             showPassword: false,
@@ -87,9 +63,7 @@
                         @click="togglePasswordVisibility()">
                 </div>
             </div>
-            <button
-                class="bg-[#1E293B] text-lg py-1 text-white font-medium border border-gray-400 rounded-lg shadow-inner hover:scale-105 hover:bg-gray-700 hover:shadow-md active:bg-gray-900 active:scale-95 active:shadow-sm transition-all duration-300"
-                type="submit">
+            <button class="primary-button" type="submit">
                 Masuk
             </button>
             <span>

@@ -58,8 +58,9 @@ class HasilPenjurusanController extends Controller
             return redirect()->route('periode-penjurusan.index');
         }
 
-        $isFinal = PeriodePendaftaran::where('id', $periodeId)->value('is_hasil_final');
-        $isPublished = PeriodePendaftaran::where('id', $periodeId)->value('status_pengumuman') === 'AKTIF';
+        $periode = $periodeId ? PeriodePendaftaran::find($periodeId) : null;
+        $isFinal = $periode?->is_hasil_final;
+        $isPublished = $periode?->status_pengumuman === 'AKTIF';
         $AllKelas = PaketMenuPilihan::select('id', 'nama_menu')->where('is_active', true)->where('periode_id', $periodeId)->get();
 
         $query = HasilSeleksi::with(['siswa', 'paketMenuPilihan', 'pengubah'])
@@ -110,7 +111,7 @@ class HasilPenjurusanController extends Controller
             ]);
         }
 
-        return view('auth.hasil-kelas.index', compact('results', 'summary', 'isFinal', 'isPublished', 'AllKelas'));
+        return view('auth.hasil-kelas.index', compact('results', 'summary', 'isFinal', 'isPublished', 'AllKelas', 'periode'));
     }
 
     /**
@@ -319,7 +320,10 @@ class HasilPenjurusanController extends Controller
         ]);
 
         $periode = PeriodePendaftaran::findOrFail($validated['periode_id']);
-        $periode->update(['status_pengumuman' => 'AKTIF']);
+        $periode->update([
+            'status_pengumuman' => 'AKTIF',
+            'tanggal_pengumuman' => null,
+        ]);
 
         return $this->handleWriteResponse($request, [
             'success' => true,
@@ -340,7 +344,10 @@ class HasilPenjurusanController extends Controller
         ]);
 
         $periode = PeriodePendaftaran::findOrFail($validated['periode_id']);
-        $periode->update(['status_pengumuman' => 'NON-AKTIF']);
+        $periode->update([
+            'status_pengumuman' => 'NON-AKTIF',
+            'tanggal_pengumuman' => null,
+        ]);
 
         return $this->handleWriteResponse($request, [
             'success' => true,

@@ -19,31 +19,31 @@
     }">
 
         <div class="flex flex-col py-6 px-8 border border-b-black">
-            <h1 class="text-4xl leading-9 font-semibold">
+            <h1 class="mainTitle">
                 Siswa
             </h1>
-            <span class="text-md leading-5 font-medium">
+            <span class="subTitle">
                 Kelola data murid, NISN, dan alokasi kelas
             </span>
         </div>
 
         <div class="flex flex-col py-6 px-8 gap-4">
             <div class="flex flex-col">
-                <h2 class="text-lg leading-6 font-semibold">
+                <h2 class="mainTitle text-lg">
                     Data Siswa
                 </h2>
-                <span class="text-sm leading-4 font-medium">
-                    Tampilkan Data siswa berdasarkan Tahun ajaran
+                <span class="subTitle text-sm">
+                    Kelola data siswa yang terdaftar di sistem
+
                 </span>
             </div>
 
             <form method="GET" action="{{ route('admin-siswa.index') }}"
-                class="flex flex-row bg-gray-100 p-3 w-full border border-gray-400 rounded-lg gap-6 items-center">
+                class="flex flex-row bg-gray-100 p-3 w-full border border-gray-400 rounded-lg gap-3 items-center">
                 <input type="text" name="search" value="{{ request('search') }}"
-                    placeholder="Cari nama, NISN, atau NIS..."
-                    class="w-full py-2 px-4 bg-[#F9FAFB] border border-gray-400 rounded-lg">
-                <select name="kelas_id" onchange="this.form.submit()"
-                    class="py-2 px-4 bg-[#F9FAFB] border border-gray-400 rounded-lg">
+                    placeholder="Cari nama, NISN, atau NIS..." oninput="this.value = this.value.toLowerCase()"
+                    class="w-full py-2 px-4 bg-[#F9FAFB] border border-gray-400 rounded-lg text-sm">
+                <select name="kelas_id" onchange="this.form.submit()" class="select-primary text-sm">
                     <option value="">Semua Kelas</option>
                     @foreach ($kelasAsal as $kelas)
                         <option value="{{ $kelas->id }}"
@@ -52,24 +52,22 @@
                         </option>
                     @endforeach
                 </select>
-                <select name="jenis_kelamin" onchange="this.form.submit()"
-                    class="py-2 px-4 bg-[#F9FAFB] border border-gray-400 rounded-lg">
+                <select name="jenis_kelamin" onchange="this.form.submit()" class="select-primary text-sm">
                     <option value="">Semua Kelamin</option>
                     <option value="L" {{ request('jenis_kelamin') === 'L' ? 'selected' : '' }}>Laki-laki</option>
                     <option value="P" {{ request('jenis_kelamin') === 'P' ? 'selected' : '' }}>Perempuan</option>
                 </select>
-                <select name="angkatan" onchange="this.form.submit()"
-                    class="py-2 px-4 bg-[#F9FAFB] border border-gray-400 rounded-lg">
+                <select name="angkatan" onchange="this.form.submit()" class="select-primary text-sm">
                     <option value="">Semua Angkatan</option>
                     @foreach ($tahunAjaranList as $tahun)
-                        <option value="{{ $tahun }}"
-                            {{ request('angkatan') == $tahun || request('tahun_ajaran') == $tahun ? 'selected' : '' }}>
+                        @php($angkatan = preg_match('/^\d{4}/', $tahun, $matches) ? $matches[0] : $tahun)
+                        <option value="{{ $angkatan }}"
+                            {{ request('angkatan') == $angkatan || request('tahun_ajaran') == $angkatan ? 'selected' : '' }}>
                             {{ $tahun }}
                         </option>
                     @endforeach
                 </select>
-                <button type="button"
-                    class="px-4 py-2 text-white rounded-md bg-[linear-gradient(180deg,#273344_11.77%,#000_166.84%)] whitespace-nowrap"
+                <button type="button" class="primary-button w-fit whitespace-nowrap"
                     @click="
                     showaddmodal=true;
                     addUrl='{{ route('siswa.store') }}';
@@ -78,12 +76,11 @@
                 </button>
             </form>
 
-            <div class="rounded-xl border-gray-200 border overflow-hidden shadow-lg">
-                <table class="w-full">
-                    <thead
-                        class="bg-gray-300 text-xs font-semibold uppercase text-gray-600 border-gray-200 [&_th]:px-4 [&_th]:py-3 [&_th]:border-r [&_th]:border-gray-200 [&_th]:text-left last:[&_th]:border-r-0">
+            <div class="table-container">
+                <table class="data-table">
+                    <thead>
                         <tr>
-                            <th class="flex justify-center">#</th>
+                            <th>#</th>
                             <th>Nama Lengkap</th>
                             <th>NISN</th>
                             <th>NIS</th>
@@ -93,16 +90,14 @@
                             <th>AKSI</th>
                         </tr>
                     </thead>
-                    <tbody
-                        class="[&_td]:p-3 border-gray-200 [&_td]:border-t [&_td]:text-base [&_td]:leading-6 [&_td]:font-normal [&_td]:text-left">
+                    <tbody>
                         @forelse ($siswa as $index=> $item)
-                            <tr class="bg-gray-50 hover:bg-gray-200 hover:cursor-pointer group"
-                                @click="clickhandle('{{ $item->id }}')">
-                                <th class="border-r border-t border-gray-200 p-2">
+                            <tr class="group hover:bg-gray-100">
+                                <th>
                                     {{ $index + 1 }}
                                 </th>
                                 <td>
-                                    <div class="flex flex-row items-center gap-2 lowercase justify-between">
+                                    <div class="flex flex-row items-center gap-2 lowercase justify-between text-md">
                                         {{ $item->nama_lengkap }}
                                         <a href="{{ route('siswa.show', $item->id) }}"
                                             class="opacity-0 group-hover:opacity-100 bg-white hover:bg-gray-300 rounded-lg p-1 transition-all duration-100 ease-in-out active:scale-110 active:shadow-lg">
@@ -118,7 +113,7 @@
                                 <td>{{ $item->angkatan }}</td>
                                 <td>
                                     <div class="flex flex-row gap-5 items-center">
-                                        {{-- Edit Button --}}
+
                                         <button type="button"
                                             @click="
                                             showupdateModal = true;
@@ -144,41 +139,62 @@
                             </tr>
                         @empty
                             <tr>
-                                <td colspan="8" class="text-center py-6 text-gray-500">
-                                    Tidak ada data siswa ditemukan
+                                <td colspan="8" class="text-center py-6">
+                                    <div class="flex flex-col items-center justify-center py-12 px-2  ">
+                                        <h3 class="mainTitle text-lg">
+                                            Data tidak ditemukan
+
+                                        </h3>
+                                        @if (request()->anyFilled(['search', 'kelas_id', 'jenis_kelamin', 'angkatan']))
+                                            <p class="subTitle text-sm">
+                                                Tidak ada data untuk filter ini
+                                            </p>
+                                        @elseif ($siswa->isEmpty())
+                                            <p class="subTitle text-sm">
+                                                Tidak ada data siswa yang ditemukan
+                                            </p>
+                                        @else
+                                            <p class="subTitle text-sm">
+                                                Data kosong
+                                            </p>
+                                        @endif
+                                    </div>
                                 </td>
                             </tr>
                         @endforelse
                     </tbody>
                 </table>
-                <div class="flex flex-row py-3 px-8 bg-gray-300 w-full justify-between items-center">
-                    <p class="text-black text-sm leading-5">
-                        {{ $siswa->firstItem() ?? 0 }} sampai {{ $siswa->lastItem() ?? 0 }} dari
-                        {{ $siswa->total() }} hasil
-                    </p>
-                    <div class="flex flex-row w-fit gap-3 items-center">
-                        @if ($siswa->onFirstPage())
-                            <span class="text-gray-400 cursor-not-allowed">&lt; sebelum</span>
-                        @else
-                            <a href="{{ $siswa->previousPageUrl() }}" class="text-gray-800  hover:underline">&lt;
-                                sebelum</a>
-                        @endif
-                        <div class="flex flex-row gap-2 ">
-                            @for ($halaman = 1; $halaman <= $siswa->lastPage(); $halaman++)
-                                <a href="{{ $siswa->url($halaman) }}"
-                                    class="rounded {{ $halaman == $siswa->currentPage() ? ' text-gray-800 font-bold' : 'text-gray-500 hover:text-gray-800 font-bold' }}">
-                                    {{ $halaman }}
-                                </a>
-                            @endfor
+                @if (!$siswa->isEmpty())
+                    <div class="flex flex-row py-3 px-4 bg-[#f3f4f6] w-full justify-between items-center text-sm">
+                        <p class="text-gray-500 text-sm leading-5">
+                            {{ $siswa->firstItem() ?? 0 }} sampai {{ $siswa->lastItem() ?? 0 }} dari
+                            {{ $siswa->total() }} hasil
+                        </p>
+                        <div class="flex flex-row w-fit gap-3 items-center">
+                            @if ($siswa->onFirstPage())
+                                <span class="text-gray-400 cursor-not-allowed">&lt; sebelum</span>
+                            @else
+                                <a href="{{ $siswa->previousPageUrl() }}" class="text-gray-800  hover:underline">&lt;
+                                    sebelum</a>
+                            @endif
+                            <div class="flex flex-row gap-2 ">
+                                @for ($halaman = 1; $halaman <= $siswa->lastPage(); $halaman++)
+                                    <a href="{{ $siswa->url($halaman) }}"
+                                        class="rounded {{ $halaman == $siswa->currentPage() ? ' text-gray-800 font-bold' : 'text-gray-500 hover:text-gray-800 font-bold' }}">
+                                        {{ $halaman }}
+                                    </a>
+                                @endfor
+                            </div>
+                            @if ($siswa->hasMorePages())
+                                <a href="{{ $siswa->nextPageUrl() }}" class="text-gray-800 hover:underline">selanjutnya
+                                    &gt;</a>
+                            @else
+                                <span class="text-gray-500 cursor-not-allowed">selanjutnya &gt;</span>
+                            @endif
                         </div>
-                        @if ($siswa->hasMorePages())
-                            <a href="{{ $siswa->nextPageUrl() }}" class="text-gray-800 hover:underline">selanjutnya
-                                &gt;</a>
-                        @else
-                            <span class="text-gray-500 cursor-not-allowed">selanjutnya &gt;</span>
-                        @endif
                     </div>
-                </div>
+                @endif
+
             </div>
         </div>
 
@@ -186,5 +202,5 @@
         <x-delete-modal />
         <x-update-modal-siswa :kelas-asal="$kelasAsal" />
         <x-add-modal-siswa :kelas-asal="$kelasAsal" />
-    
+
 </x-app-layout>
