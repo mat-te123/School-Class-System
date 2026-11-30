@@ -24,11 +24,12 @@ class LegerImportService
      * @param  string|null  $uploadedBy  ID user pengunggah.
      * @param  string|null  $kelasAsalId  ID kelas asal dari form request.
      * @param  string|null  $angkatanFromForm  Angkatan dari form request (digunakan untuk riwayat_upload_leger).
+     * @param  bool  $appendNewSubjectsOnly  Jika true dan leger sudah ada, hanya menambahkan mata pelajaran baru tanpa menimpa nilai lama.
      * @return array Ringkasan hasil impor.
      *
      * @throws Exception
      */
-    public function importFromXlsx(string $filePath, ?string $uploadedBy = null, ?string $kelasAsalId = null, ?string $angkatanFromForm = null): array
+    public function importFromXlsx(string $filePath, ?string $uploadedBy = null, ?string $kelasAsalId = null, ?string $angkatanFromForm = null, bool $appendNewSubjectsOnly = false): array
     {
         $uploadedBy = $uploadedBy ?? Auth::id();
 
@@ -68,24 +69,27 @@ class LegerImportService
         $rawAngkatan = ! empty($angkatanFromForm) ? $angkatanFromForm : ($metadata['tahun_ajaran'] ?? date('Y'));
         $angkatan = $this->extractTahunAngkatan($rawAngkatan);
 
-        // 2b. Cek Batasan 1 Kelas & Angkatan Hanya Boleh 1 File Excel Leger
+        // 2b. Cek Batasan 1 Kelas & Angkatan Hanya Boleh 1 File Excel Leger (kecuali mode append mapel baru)
         $existingUpload = RiwayatUploadLeger::where('nama_kelas', $kelasNama)
             ->where('angkatan', $angkatan)
             ->where('status', 'completed')
             ->first();
 
-        if ($existingUpload) {
+        if ($existingUpload && ! $appendNewSubjectsOnly) {
             throw new Exception("File Leger Excel untuk Kelas '{$kelasNama}' Angkatan '{$angkatan}' sudah pernah diunggah ({$existingUpload->file_name}). Satu kelas dan angkatan hanya diizinkan mengunggah 1 file Excel.");
         }
+
+        $isAppendMode = $existingUpload !== null && $appendNewSubjectsOnly;
 
         // 3. Ekstrak Header Mata Pelajaran dan Posisi Kolom
         $columnsMap = $this->extractColumnsMap($rawRows);
 
         $importedSiswaCount = 0;
         $importedNilaiCount = 0;
+        $addedNewSubjectsCount = 0;
 
         // 4. Proses Impor Data secara Teroptimasi Maksimal (< 0.5s) dalam DB Transaction
-        DB::transaction(function () use ($rawRows, $metadata, $columnsMap, &$importedSiswaCount, &$importedNilaiCount, $kelasNama, $angkatan, $filePath, $uploadedBy, $kelasAsalModel) {
+        DB::transaction(function () use ($rawRows, $metadata, $columnsMap, &$importedSiswaCount, &$importedNilaiCount, &$addedNewSubjectsCount, $kelasNama, $angkatan, $filePath, $uploadedBy, $kelasAsalModel, $isAppendMode) {
             // A. Batch Pre-fetch & Bulk Insert Master Mata Pelajaran Unik (1 Query)
             $allKodes = [];
             $allMapelData = [];
@@ -163,6 +167,12 @@ class LegerImportService
                     ->keyBy('siswa_id')
                 : collect();
 
+            $existingDetailByLeger = ($isAppendMode && $existingLeger->isNotEmpty())
+                ? DetailNilaiSiswa::whereIn('nilai_leger_siswa_id', $existingLeger->pluck('id')->all())
+                    ->get()
+                    ->groupBy('nilai_leger_siswa_id')
+                : collect();
+
             $siswaUpserts = [];
             $siswaIdMap = [];
             $legerUpserts = [];
@@ -171,18 +181,21 @@ class LegerImportService
             $ketidakhadiranInserts = [];
 
             foreach ($siswaList as $nisn => $data) {
-                $siswaId = isset($existingSiswa[$nisn]) ? $existingSiswa[$nisn]->id : (string) Str::uuid();
+                $siswaAlreadyExists = isset($existingSiswa[$nisn]);
+                $siswaId = $siswaAlreadyExists ? $existingSiswa[$nisn]->id : (string) Str::uuid();
                 $siswaIdMap[$nisn] = $siswaId;
 
-                $siswaUpserts[] = [
-                    'id' => $siswaId,
-                    'nisn' => $nisn,
-                    'nis' => $data['nis'],
-                    'nama_lengkap' => $data['nama_lengkap'],
-                    'kelas_asal_id' => $kelasAsalModel->id,
-                    'angkatan' => $angkatan,
-                    'is_active' => false,
-                ];
+                if (! $isAppendMode || ! $siswaAlreadyExists) {
+                    $siswaUpserts[] = [
+                        'id' => $siswaId,
+                        'nisn' => $nisn,
+                        'nis' => $data['nis'],
+                        'nama_lengkap' => $data['nama_lengkap'],
+                        'kelas_asal_id' => $kelasAsalModel->id,
+                        'angkatan' => $angkatan,
+                        'is_active' => false,
+                    ];
+                }
 
                 $rowCells = $data['row_cells'];
 
@@ -191,83 +204,156 @@ class LegerImportService
 
                 // Hitung Nilai & Rata-Rata
                 $nilaiMapelList = [];
-                $totalNilai = 0;
-                $jumlahMapelAda = 0;
-                $totalNilai6Mapel = 0;
-                $jumlah6MapelAda = 0;
-
                 foreach ($columnsMap['subjects'] as $col => $mapelName) {
                     $valStr = trim($rowCells[$col] ?? '');
                     if ($valStr !== '' && is_numeric($valStr)) {
-                        $nilaiVal = (float) $valStr;
                         $nilaiMapelList[$col] = [
                             'mapel_id' => $mapelModelMap[$col]->id,
                             'nama_mapel' => $mapelName,
-                            'nilai' => $nilaiVal,
+                            'nilai' => (float) $valStr,
                         ];
-                        $totalNilai += $nilaiVal;
-                        $jumlahMapelAda++;
-
-                        // Hitung juga untuk 5 mapel utama
-                        if (in_array($mapelName, $mapelUtama)) {
-                            $totalNilai6Mapel += $nilaiVal;
-                            $jumlah6MapelAda++;
-                        }
                     }
                 }
 
-                $rataKeseluruhan = $jumlahMapelAda > 0 ? round($totalNilai / $jumlahMapelAda, 2) : 0.00;
-                $rata6Mapel = $jumlah6MapelAda > 0 ? round($totalNilai6Mapel / $jumlah6MapelAda, 2) : 0.00;
-                $nilaiJson = [];
-                foreach ($nilaiMapelList as $n) {
-                    $nilaiJson[$n['nama_mapel']] = $n['nilai'];
-                }
-
-                $legerId = isset($existingLeger[$siswaId]) ? $existingLeger[$siswaId]->id : (string) Str::uuid();
+                $hasExistingLeger = $existingLeger->has($siswaId);
+                $legerId = $hasExistingLeger ? $existingLeger[$siswaId]->id : (string) Str::uuid();
                 $legerIds[] = $legerId;
 
-                $legerUpserts[] = [
-                    'id' => $legerId,
-                    'siswa_id' => $siswaId,
-                    'tahun_ajaran' => $metadata['tahun_ajaran'],
-                    'semester' => $metadata['semester'],
-                    'rata_6_mapel' => $rata6Mapel,
-                    'rata_keseluruhan' => $rataKeseluruhan,
-                    'nilai_json' => json_encode($nilaiJson),
-                ];
+                if ($isAppendMode && $hasExistingLeger) {
+                    $existingLegerModel = $existingLeger[$siswaId];
+                    $existingMapelIds = ($existingDetailByLeger->get($legerId) ?? collect())
+                        ->pluck('master_mata_pelajaran_id')
+                        ->flip()
+                        ->all();
 
-                foreach ($nilaiMapelList as $n) {
-                    $detailNilaiData[] = [
+                    $nilaiJson = is_array($existingLegerModel->nilai_json) ? $existingLegerModel->nilai_json : [];
+                    $newSubjectsForStudent = [];
+
+                    foreach ($nilaiMapelList as $n) {
+                        if (isset($existingMapelIds[$n['mapel_id']])) {
+                            continue; // Mata pelajaran sudah ada: jangan timpa nilai lama
+                        }
+                        $newSubjectsForStudent[] = $n;
+                        $nilaiJson[$n['nama_mapel']] = $n['nilai'];
+                        $addedNewSubjectsCount++;
+                    }
+
+                    if (! empty($newSubjectsForStudent)) {
+                        $totalNilai = 0.0;
+                        $jumlahMapelAda = count($nilaiJson);
+                        $totalNilai6Mapel = 0.0;
+                        $jumlah6MapelAda = 0;
+
+                        foreach ($nilaiJson as $mapelKey => $mapelScore) {
+                            $scoreFloat = (float) $mapelScore;
+                            $totalNilai += $scoreFloat;
+                            if (in_array($mapelKey, $mapelUtama)) {
+                                $totalNilai6Mapel += $scoreFloat;
+                                $jumlah6MapelAda++;
+                            }
+                        }
+
+                        $rataKeseluruhan = $jumlahMapelAda > 0 ? round($totalNilai / $jumlahMapelAda, 2) : 0.00;
+                        $rata6Mapel = $jumlah6MapelAda > 0 ? round($totalNilai6Mapel / $jumlah6MapelAda, 2) : 0.00;
+
+                        $legerUpserts[] = [
+                            'id' => $legerId,
+                            'siswa_id' => $siswaId,
+                            'tahun_ajaran' => $metadata['tahun_ajaran'],
+                            'semester' => $metadata['semester'],
+                            'rata_6_mapel' => $rata6Mapel,
+                            'rata_keseluruhan' => $rataKeseluruhan,
+                            'nilai_json' => json_encode($nilaiJson),
+                        ];
+
+                        foreach ($newSubjectsForStudent as $n) {
+                            $detailNilaiData[] = [
+                                'id' => (string) Str::uuid(),
+                                'nilai_leger_siswa_id' => $legerId,
+                                'master_mata_pelajaran_id' => $n['mapel_id'],
+                                'nilai_angka' => $n['nilai'],
+                                'predikat' => $this->calculatePredikat($n['nilai']),
+                            ];
+                        }
+                    }
+                } else {
+                    $totalNilai = 0.0;
+                    $jumlahMapelAda = 0;
+                    $totalNilai6Mapel = 0.0;
+                    $jumlah6MapelAda = 0;
+                    $nilaiJson = [];
+
+                    foreach ($nilaiMapelList as $n) {
+                        $totalNilai += $n['nilai'];
+                        $jumlahMapelAda++;
+                        $nilaiJson[$n['nama_mapel']] = $n['nilai'];
+
+                        if (in_array($n['nama_mapel'], $mapelUtama)) {
+                            $totalNilai6Mapel += $n['nilai'];
+                            $jumlah6MapelAda++;
+                        }
+
+                        if ($isAppendMode) {
+                            $addedNewSubjectsCount++;
+                        }
+                    }
+
+                    $rataKeseluruhan = $jumlahMapelAda > 0 ? round($totalNilai / $jumlahMapelAda, 2) : 0.00;
+                    $rata6Mapel = $jumlah6MapelAda > 0 ? round($totalNilai6Mapel / $jumlah6MapelAda, 2) : 0.00;
+
+                    $legerUpserts[] = [
+                        'id' => $legerId,
+                        'siswa_id' => $siswaId,
+                        'tahun_ajaran' => $metadata['tahun_ajaran'],
+                        'semester' => $metadata['semester'],
+                        'rata_6_mapel' => $rata6Mapel,
+                        'rata_keseluruhan' => $rataKeseluruhan,
+                        'nilai_json' => json_encode($nilaiJson),
+                    ];
+
+                    foreach ($nilaiMapelList as $n) {
+                        $detailNilaiData[] = [
+                            'id' => (string) Str::uuid(),
+                            'nilai_leger_siswa_id' => $legerId,
+                            'master_mata_pelajaran_id' => $n['mapel_id'],
+                            'nilai_angka' => $n['nilai'],
+                            'predikat' => $this->calculatePredikat($n['nilai']),
+                        ];
+                    }
+
+                    $ketidakhadiranInserts[] = [
                         'id' => (string) Str::uuid(),
-                        'nilai_leger_siswa_id' => $legerId,
-                        'master_mata_pelajaran_id' => $n['mapel_id'],
-                        'nilai_angka' => $n['nilai'],
-                        'predikat' => $this->calculatePredikat($n['nilai']),
+                        'siswa_id' => $siswaId,
+                        'sakit' => (int) ($rowCells[$columnsMap['sakit']] ?? 0),
+                        'izin' => (int) ($rowCells[$columnsMap['izin']] ?? 0),
+                        'alpa' => (int) ($rowCells[$columnsMap['alpa']] ?? 0),
                     ];
                 }
-
-                $ketidakhadiranInserts[] = [
-                    'id' => (string) Str::uuid(),
-                    'siswa_id' => $siswaId,
-                    'sakit' => (int) ($rowCells[$columnsMap['sakit']] ?? 0),
-                    'izin' => (int) ($rowCells[$columnsMap['izin']] ?? 0),
-                    'alpa' => (int) ($rowCells[$columnsMap['alpa']] ?? 0),
-                ];
             }
 
             // D. Eksekusi Bulk Upsert & Bulk Insert
-            Siswa::upsert($siswaUpserts, ['nisn'], ['nis', 'nama_lengkap', 'kelas_asal_id', 'angkatan', 'is_active']);
-            $importedSiswaCount = count($siswaUpserts);
+            if (! empty($siswaUpserts)) {
+                if ($isAppendMode) {
+                    Siswa::insert($siswaUpserts);
+                } else {
+                    Siswa::upsert($siswaUpserts, ['nisn'], ['nis', 'nama_lengkap', 'kelas_asal_id', 'angkatan', 'is_active']);
+                }
+            }
+            $importedSiswaCount = count($siswaList);
 
-            NilaiLegerSiswa::upsert(
-                $legerUpserts,
-                ['siswa_id', 'tahun_ajaran', 'semester'],
-                ['rata_6_mapel', 'rata_keseluruhan', 'nilai_json']
-            );
+            if (! empty($legerUpserts)) {
+                NilaiLegerSiswa::upsert(
+                    $legerUpserts,
+                    ['siswa_id', 'tahun_ajaran', 'semester'],
+                    ['rata_6_mapel', 'rata_keseluruhan', 'nilai_json']
+                );
+            }
             $importedNilaiCount = count($legerUpserts);
 
             if (! empty($legerIds)) {
-                DetailNilaiSiswa::whereIn('nilai_leger_siswa_id', $legerIds)->delete();
+                if (! $isAppendMode) {
+                    DetailNilaiSiswa::whereIn('nilai_leger_siswa_id', $legerIds)->delete();
+                }
                 if (! empty($detailNilaiData)) {
                     foreach (array_chunk($detailNilaiData, 500) as $chunk) {
                         DetailNilaiSiswa::insert($chunk);
@@ -276,7 +362,9 @@ class LegerImportService
             }
 
             if (! empty($siswaIdMap)) {
-                Ketidakhadiran::whereIn('siswa_id', array_values($siswaIdMap))->delete();
+                if (! $isAppendMode) {
+                    Ketidakhadiran::whereIn('siswa_id', array_values($siswaIdMap))->delete();
+                }
                 if (! empty($ketidakhadiranInserts)) {
                     Ketidakhadiran::insert($ketidakhadiranInserts);
                 }
@@ -304,9 +392,11 @@ class LegerImportService
 
         return [
             'success' => true,
+            'mode' => $isAppendMode ? 'append_new_subjects' : 'full',
             'metadata' => $metadata,
             'imported_siswa' => $importedSiswaCount,
             'imported_leger' => $importedNilaiCount,
+            'added_new_subjects' => $addedNewSubjectsCount,
         ];
     }
 

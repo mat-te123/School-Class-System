@@ -131,12 +131,14 @@ class LegerImportController extends Controller
         $kelasNama = $kelasModel->nama_kelas;
 
         // 5. Cek duplikat: kelas_asal_id + angkatan sudah ada di riwayat_upload_leger
+        $appendNewSubjects = $request->boolean('append_new_subjects', false);
+
         $duplicate = RiwayatUploadLeger::where('kelas_asal_id', $kelasModel->id)
             ->where('angkatan', $angkatan)
             ->where('status', 'completed')
             ->first();
 
-        if ($duplicate) {
+        if ($duplicate && ! $appendNewSubjects) {
             if ($request->wantsJson() || $request->ajax()) {
                 return response()->json([
                     'success' => false,
@@ -161,18 +163,22 @@ class LegerImportController extends Controller
 
             // 7. Opsi: Jika meminta respon langsung / sync
             if ($request->boolean('sync', false)) {
-                $result = $this->importService->importFromXlsx($fullPath, $userId, $kelasAsalId, $angkatan);
+                $result = $this->importService->importFromXlsx($fullPath, $userId, $kelasAsalId, $angkatan, $appendNewSubjects);
+
+                $syncMessage = ($result['mode'] ?? 'full') === 'append_new_subjects'
+                    ? 'Mata pelajaran baru dari file XLSX Leger berhasil ditambahkan tanpa menimpa nilai lama.'
+                    : 'File XLSX Leger berhasil diimpor ke database secara langsung (sync).';
 
                 return $this->handleWriteResponse($request, [
                     'success' => true,
-                    'message' => 'File XLSX Leger berhasil diimpor ke database secara langsung (sync).',
+                    'message' => $syncMessage,
                     'file_url' => url('/leger/download/'.$fileName),
                     'summary' => $result,
                 ]);
             }
 
             // 8. Asynchronous Mode (Background Queue Job) - Respon Instan (< 50ms)
-            ProcessLegerImportJob::dispatch($fullPath, $userId, $kelasAsalId, $angkatan);
+            ProcessLegerImportJob::dispatch($fullPath, $userId, $kelasAsalId, $angkatan, $appendNewSubjects);
 
             return $this->handleWriteResponse($request, [
                 'success' => true,

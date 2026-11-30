@@ -65,6 +65,12 @@
                 @endif
 
             </div>
+            @if ($isAdmin && $paketMenu->periode_id)
+                <a href="{{ route('admin.hasil-penjurusan.tiebreaker', ['periode_id' => $paketMenu->periode_id, 'paket_id' => $paketMenu->id, 'tab' => 'rules']) }}"
+                    class="negative-primary-button w-fit whitespace-nowrap">
+                    Atur Tiebreaker Kelas
+                </a>
+            @endif
         </div>
 
         @if ($isAdmin)

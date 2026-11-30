@@ -418,6 +418,9 @@ Route::middleware(['auth:web'])->group(function () {
         Route::post('/unlock', 'unlock')->name('admin.hasil-penjurusan.unlock');
         Route::post('/publish', 'publish')->name('admin.hasil-penjurusan.publish');
         Route::post('/unpublish', 'unpublish')->name('admin.hasil-penjurusan.unpublish');
+        Route::get('/tiebreaker', 'tiebreaker')->name('admin.hasil-penjurusan.tiebreaker');
+        Route::put('/tiebreaker/rules', 'updateTiebreakerRules')->name('admin.hasil-penjurusan.tiebreaker.rules');
+        Route::post('/tiebreaker/resolve', 'resolveTiebreaker')->name('admin.hasil-penjurusan.tiebreaker.resolve');
     });
 
     // Manajemen Pertukaran

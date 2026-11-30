@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\DetailPendaftaranPilihan;
 use App\Models\HasilSeleksi;
+use App\Models\MasterMataPelajaran;
 use App\Models\PaketMenuPilihan;
 use App\Models\PendaftaranPilihan;
 use App\Models\PeriodePendaftaran;
@@ -111,7 +112,9 @@ class HasilPenjurusanController extends Controller
             ]);
         }
 
-        return view('auth.hasil-kelas.index', compact('results', 'summary', 'isFinal', 'isPublished', 'AllKelas', 'periode'));
+        $tieCasesCount = $periodeId ? count($this->placementService->getTieCases($periodeId)) : 0;
+
+        return view('auth.hasil-kelas.index', compact('results', 'summary', 'isFinal', 'isPublished', 'AllKelas', 'periode', 'tieCasesCount'));
     }
 
     /**
@@ -353,6 +356,212 @@ class HasilPenjurusanController extends Controller
             'success' => true,
             'message' => 'Publikasi hasil penjurusan berhasil dinonaktifkan.',
             'data' => $periode->fresh(),
+        ]);
+    }
+
+    /**
+     * Screen Tiebreaker: menampilkan aturan tiebreaker periode dan daftar kasus nilai sama di batas kuota.
+     */
+    public function tiebreaker(Request $request)
+    {
+        $this->ensureAdmin('hasil penjurusan');
+
+        $validated = $request->validate([
+            'periode_id' => 'nullable|uuid|exists:periode_pendaftaran,id',
+            'paket_id' => 'nullable|uuid|exists:paket_menu_pilihan,id',
+        ]);
+
+        $periodeId = $validated['periode_id'] ?? null;
+        if ($periodeId === null && ! $request->wantsJson() && ! $request->ajax()) {
+            return redirect()->route('periode-penjurusan.index');
+        }
+
+        $periode = PeriodePendaftaran::findOrFail($periodeId);
+        $pakets = PaketMenuPilihan::where('periode_id', $periode->id)
+            ->where('is_active', true)
+            ->orderBy('nama_menu')
+            ->get();
+
+        $selectedPaket = ! empty($validated['paket_id'])
+            ? $pakets->firstWhere('id', $validated['paket_id'])
+            : null;
+
+        $config = $selectedPaket
+            ? $selectedPaket->resolvedTiebreakerConfig($periode)
+            : $periode->resolvedTiebreakerConfig();
+
+        $tiebreakerMode = $config['mode'];
+        $rules = $config['items'];
+        $isCustomPaketRule = $selectedPaket !== null && ! empty($selectedPaket->tiebreaker_rules);
+        $mapels = MasterMataPelajaran::where('is_active', true)
+            ->orderBy('nama_mapel')
+            ->get(['id', 'kode_mapel', 'nama_mapel', 'is_tiebreaker_default']);
+        $tieCases = $this->placementService->getTieCases($periode->id);
+
+        if ($request->wantsJson() || $request->ajax()) {
+            return response()->json([
+                'success' => true,
+                'data' => [
+                    'periode' => $periode,
+                    'selected_paket' => $selectedPaket,
+                    'pakets' => $pakets,
+                    'mode' => $tiebreakerMode,
+                    'rules' => $rules,
+                    'is_custom_paket_rule' => $isCustomPaketRule,
+                    'tie_cases' => $tieCases,
+                ],
+            ]);
+        }
+
+        return view('auth.hasil-kelas.tiebreaker', compact(
+            'periode',
+            'pakets',
+            'selectedPaket',
+            'isCustomPaketRule',
+            'tiebreakerMode',
+            'rules',
+            'mapels',
+            'tieCases'
+        ));
+    }
+
+    /**
+     * Memperbarui urutan aturan tiebreaker periode dan opsional menghitung ulang penempatan.
+     */
+    public function updateTiebreakerRules(Request $request)
+    {
+        $this->ensureAdmin('hasil penjurusan');
+
+        $validated = $request->validate([
+            'periode_id' => 'required|uuid|exists:periode_pendaftaran,id',
+            'paket_id' => 'nullable|uuid|exists:paket_menu_pilihan,id',
+            'reset_to_periode' => 'nullable|boolean',
+            'mode' => 'nullable|in:priority,weighted',
+            'rules' => 'required_unless:reset_to_periode,1,true|array|min:1',
+            'rules.*.type' => 'required_with:rules|in:mapel,tiebreaker_default,rata_6_mapel,tanggal_submit',
+            'rules.*.mapel_id' => 'nullable|uuid|exists:master_mata_pelajaran,id',
+            'rules.*.bobot' => 'nullable|numeric|min:0|max:100',
+            'recalculate' => 'nullable|boolean',
+        ]);
+
+        $periode = PeriodePendaftaran::findOrFail($validated['periode_id']);
+        if ($periode->is_hasil_final) {
+            return $this->handleWriteResponse($request, [
+                'success' => false,
+                'message' => 'Hasil penjurusan sudah dikunci. Buka kunci terlebih dahulu untuk mengubah aturan tiebreaker.',
+            ], 422);
+        }
+
+        $targetPaket = ! empty($validated['paket_id'])
+            ? PaketMenuPilihan::where('id', $validated['paket_id'])->where('periode_id', $periode->id)->firstOrFail()
+            : null;
+
+        if ($targetPaket && $request->boolean('reset_to_periode')) {
+            $targetPaket->update(['tiebreaker_rules' => null]);
+            if ($request->boolean('recalculate', true)) {
+                $this->placementService->calculatePlacement($periode->id);
+            }
+            if (! $request->wantsJson() && ! $request->ajax()) {
+                session()->flash('active_tab', 'rules');
+            }
+
+            return $this->handleWriteResponse($request, [
+                'success' => true,
+                'message' => "Aturan tiebreaker kelas {$targetPaket->nama_menu} berhasil direset ke default periode.",
+                'data' => $targetPaket->fresh(),
+            ]);
+        }
+
+        $mode = $validated['mode'] ?? 'weighted';
+        $normalized = [];
+        foreach ($validated['rules'] ?? [] as $rule) {
+            if ($mode === 'weighted' && $rule['type'] === 'tanggal_submit') {
+                continue;
+            }
+
+            $item = ['type' => $rule['type']];
+            if ($rule['type'] === 'mapel') {
+                if (empty($rule['mapel_id'])) {
+                    continue;
+                }
+                $item['mapel_id'] = $rule['mapel_id'];
+            }
+            if ($mode === 'weighted') {
+                $item['bobot'] = round((float) ($rule['bobot'] ?? 0), 2);
+            }
+            $normalized[] = $item;
+        }
+
+        if (empty($normalized)) {
+            return $this->handleWriteResponse($request, [
+                'success' => false,
+                'message' => 'Minimal satu aturan tiebreaker yang valid harus dipilih.',
+            ], 422);
+        }
+
+        $payload = [
+            'mode' => $mode,
+            'items' => $normalized,
+        ];
+
+        if ($targetPaket) {
+            $targetPaket->update(['tiebreaker_rules' => $payload]);
+        } else {
+            $periode->update(['tiebreaker_rules' => $payload]);
+        }
+
+        if ($request->boolean('recalculate', true)) {
+            $this->placementService->calculatePlacement($periode->id);
+        }
+
+        if (! $request->wantsJson() && ! $request->ajax()) {
+            session()->flash('active_tab', 'rules');
+        }
+
+        return $this->handleWriteResponse($request, [
+            'success' => true,
+            'message' => $targetPaket
+                ? "Aturan tiebreaker kelas {$targetPaket->nama_menu} berhasil disimpan dan penempatan telah diperbarui."
+                : 'Aturan tiebreaker berhasil disimpan dan penempatan telah diperbarui.',
+            'data' => $targetPaket ? $targetPaket->fresh() : $periode->fresh(),
+        ]);
+    }
+
+    /**
+     * Menyelesaikan kasus nilai sama di batas kuota secara manual oleh admin.
+     */
+    public function resolveTiebreaker(Request $request)
+    {
+        $this->ensureAdmin('hasil penjurusan');
+
+        $validated = $request->validate([
+            'periode_id' => 'required|uuid|exists:periode_pendaftaran,id',
+            'paket_id' => 'required|uuid|exists:paket_menu_pilihan,id',
+            'winner_siswa_id' => 'required|uuid|exists:siswa,id',
+            'loser_siswa_id' => 'required|uuid|exists:siswa,id|different:winner_siswa_id',
+            'catatan_perubahan' => 'required|string|max:1000',
+        ]);
+
+        $periode = PeriodePendaftaran::findOrFail($validated['periode_id']);
+        if ($periode->is_hasil_final) {
+            return $this->handleWriteResponse($request, [
+                'success' => false,
+                'message' => 'Hasil penjurusan sudah dikunci. Buka kunci terlebih dahulu untuk mengubah keputusan tiebreaker.',
+            ], 422);
+        }
+
+        $this->placementService->resolveTieCase(
+            $periode->id,
+            $validated['paket_id'],
+            $validated['winner_siswa_id'],
+            $validated['loser_siswa_id'],
+            Auth::guard('web')->id(),
+            $validated['catatan_perubahan']
+        );
+
+        return $this->handleWriteResponse($request, [
+            'success' => true,
+            'message' => 'Keputusan tiebreaker manual berhasil diterapkan.',
         ]);
     }
 

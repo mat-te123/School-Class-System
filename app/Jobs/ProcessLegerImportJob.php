@@ -22,6 +22,8 @@ class ProcessLegerImportJob implements ShouldQueue
 
     protected ?string $angkatan;
 
+    protected bool $appendNewSubjectsOnly;
+
     /**
      * Create a new job instance.
      *
@@ -29,13 +31,15 @@ class ProcessLegerImportJob implements ShouldQueue
      * @param  string|null  $uploadedBy  ID user pengunggah dari session.
      * @param  string|null  $kelasAsalId  ID kelas asal dari form request.
      * @param  string|null  $angkatan  Angkatan dari form request (misal: 2024/2025).
+     * @param  bool  $appendNewSubjectsOnly  Jika true, hanya menambahkan mata pelajaran baru tanpa menimpa nilai lama.
      */
-    public function __construct(string $filePath, ?string $uploadedBy = null, ?string $kelasAsalId = null, ?string $angkatan = null)
+    public function __construct(string $filePath, ?string $uploadedBy = null, ?string $kelasAsalId = null, ?string $angkatan = null, bool $appendNewSubjectsOnly = false)
     {
         $this->filePath = $filePath;
         $this->uploadedBy = $uploadedBy;
         $this->kelasAsalId = $kelasAsalId;
         $this->angkatan = $angkatan;
+        $this->appendNewSubjectsOnly = $appendNewSubjectsOnly;
     }
 
     /**
@@ -46,7 +50,7 @@ class ProcessLegerImportJob implements ShouldQueue
         Log::info("Memulai background job pengimporan Leger XLSX: {$this->filePath}");
 
         try {
-            $result = $importService->importFromXlsx($this->filePath, $this->uploadedBy, $this->kelasAsalId, $this->angkatan);
+            $result = $importService->importFromXlsx($this->filePath, $this->uploadedBy, $this->kelasAsalId, $this->angkatan, $this->appendNewSubjectsOnly);
 
             Log::info('Berhasil mengimpor Leger XLSX via background job.', $result);
         } catch (Exception $e) {

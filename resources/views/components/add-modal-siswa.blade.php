@@ -168,6 +168,13 @@
             </label>
         </div>
 
+        <label class="flex items-start gap-2 text-xs text-gray-700 cursor-pointer select-none">
+            <input type="checkbox" name="append_new_subjects" value="1" class="mt-0.5 rounded border-gray-400">
+            <span>
+                <span class="font-semibold">Tambah Mata Pelajaran Baru Saja</span> — centang jika kelas &amp; tahun ajaran ini sudah pernah diunggah, agar hanya mata pelajaran baru yang ditambahkan tanpa menimpa nilai lama.
+            </span>
+        </label>
+
         <div class="flex justify-end gap-3 mt-2">
             <button type="button" class="text-red-600 py-1 px-2 text-sm" @click="showaddmodal = false">
                 Batal

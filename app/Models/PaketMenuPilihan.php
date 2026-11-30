@@ -39,6 +39,7 @@ class PaketMenuPilihan extends Model
         'kuota_kapasitas',
         'kuota_terisi',
         'is_active',
+        'tiebreaker_rules',
     ];
 
     /**
@@ -52,6 +53,7 @@ class PaketMenuPilihan extends Model
             'kuota_kapasitas' => 'integer',
             'kuota_terisi' => 'integer',
             'is_active' => 'boolean',
+            'tiebreaker_rules' => 'array',
         ];
     }
 
@@ -89,5 +91,39 @@ class PaketMenuPilihan extends Model
     public function periode(): BelongsTo
     {
         return $this->belongsTo(PeriodePendaftaran::class, 'periode_id');
+    }
+
+    /**
+     * Mengembalikan konfigurasi tiebreaker untuk kelas ini (atau fallback ke periode).
+     */
+    public function resolvedTiebreakerConfig(?PeriodePendaftaran $periode = null): array
+    {
+        $raw = $this->tiebreaker_rules;
+
+        if (is_array($raw) && isset($raw['items']) && is_array($raw['items']) && count($raw['items']) > 0) {
+            return [
+                'mode' => ($raw['mode'] ?? 'priority') === 'weighted' ? 'weighted' : 'priority',
+                'items' => array_values($raw['items']),
+                'source' => 'paket',
+            ];
+        }
+
+        if (is_array($raw) && count($raw) > 0 && ! isset($raw['mode'])) {
+            return [
+                'mode' => 'priority',
+                'items' => array_values($raw),
+                'source' => 'paket',
+            ];
+        }
+
+        $periodeConfig = ($periode ?? $this->periode)?->resolvedTiebreakerConfig() ?? [
+            'mode' => 'weighted',
+            'items' => [],
+        ];
+
+        return [
+            ...$periodeConfig,
+            'source' => 'periode',
+        ];
     }
 }

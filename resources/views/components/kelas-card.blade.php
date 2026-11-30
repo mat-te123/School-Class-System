@@ -68,7 +68,15 @@
         </div>
 
     </div>
-    <div class="flex flex-row justify-end">
+    <div class="flex flex-row items-center justify-between gap-2">
+        @if (!$isSiswa && !empty($item['periode_id']))
+            <a href="{{ route('admin.hasil-penjurusan.tiebreaker', ['periode_id' => $item['periode_id'], 'paket_id' => $item['id'], 'tab' => 'rules']) }}"
+                class="text-xs leading-4 font-medium text-blue-600 hover:underline">
+                Atur Tiebreaker
+            </a>
+        @else
+            <span></span>
+        @endif
         <a href="{{ route('paket-menu.show', ['identifier' => $item['id']]) }}"
             class="text-xs leading-4 font-normal cursor-pointer hover:underline">
             Lihat Detail

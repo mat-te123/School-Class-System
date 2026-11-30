@@ -30,6 +30,7 @@ class PeriodePendaftaran extends Model
         'status_pengumuman',
         'is_active',
         'is_hasil_final',
+        'tiebreaker_rules',
     ];
 
     protected function casts(): array
@@ -43,6 +44,7 @@ class PeriodePendaftaran extends Model
             'tanggal_selesai_pertukaran' => 'datetime',
             'is_active' => 'boolean',
             'is_hasil_final' => 'boolean',
+            'tiebreaker_rules' => 'array',
         ];
     }
 
@@ -92,5 +94,58 @@ class PeriodePendaftaran extends Model
     public function paketMenuPilihans(): HasMany
     {
         return $this->hasMany(PaketMenuPilihan::class, 'periode_id');
+    }
+
+    /**
+     * Mengembalikan konfigurasi tiebreaker lengkap (mode + daftar kriteria) untuk periode ini.
+     */
+    public function resolvedTiebreakerConfig(): array
+    {
+        $raw = $this->tiebreaker_rules;
+
+        if (is_array($raw) && isset($raw['items']) && is_array($raw['items']) && count($raw['items']) > 0) {
+            return [
+                'mode' => ($raw['mode'] ?? 'priority') === 'weighted' ? 'weighted' : 'priority',
+                'items' => array_values($raw['items']),
+            ];
+        }
+
+        if (is_array($raw) && count($raw) > 0) {
+            return [
+                'mode' => 'priority',
+                'items' => array_values($raw),
+            ];
+        }
+
+        $defaultMapels = MasterMataPelajaran::where('is_active', true)
+            ->where('is_tiebreaker_default', true)
+            ->orderBy('nama_mapel')
+            ->pluck('id');
+
+        if ($defaultMapels->isNotEmpty()) {
+            $bobot = round(100 / $defaultMapels->count(), 2);
+
+            return [
+                'mode' => 'weighted',
+                'items' => $defaultMapels->map(fn ($id) => [
+                    'type' => 'mapel',
+                    'mapel_id' => $id,
+                    'bobot' => $bobot,
+                ])->values()->all(),
+            ];
+        }
+
+        return [
+            'mode' => 'weighted',
+            'items' => [],
+        ];
+    }
+
+    /**
+     * Mengembalikan daftar item aturan tiebreaker aktif untuk periode ini.
+     */
+    public function resolvedTiebreakerRules(): array
+    {
+        return $this->resolvedTiebreakerConfig()['items'];
     }
 }
