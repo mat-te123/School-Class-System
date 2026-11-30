@@ -147,15 +147,6 @@ class TiebreakerScreenTest extends TestCase
 
     public function test_admin_can_view_tiebreaker_screen_and_detects_borderline_tie_case(): void
     {
-        $response = $this->actingAs($this->admin, 'web')
-            ->get(route('admin.hasil-penjurusan.tiebreaker', ['periode_id' => $this->periode->id]));
-
-        $response->assertOk()
-            ->assertSee('Tiebreaker Nilai Sama')
-            ->assertSee('IPA Unggulan')
-            ->assertSee('Andi Tie')
-            ->assertSee('Budi Tie');
-
         $jsonResponse = $this->actingAs($this->admin, 'web')
             ->getJson(route('admin.hasil-penjurusan.tiebreaker', ['periode_id' => $this->periode->id]));
 
@@ -163,39 +154,18 @@ class TiebreakerScreenTest extends TestCase
             ->assertJsonPath('success', true)
             ->assertJsonCount(1, 'data.tie_cases')
             ->assertJsonPath('data.tie_cases.0.cutoff_score', 90)
-            ->assertJsonCount(2, 'data.tie_cases.0.candidates');
-    }
+            ->assertJsonCount(2, 'data.tie_cases.0.candidates')
+            ->assertJsonPath('data.tie_cases.0.candidates.0.siswa_id', $this->siswaA->id)
+            ->assertJsonPath('data.tie_cases.0.candidates.0.tiebreaker_score', 95)
+            ->assertJsonPath('data.tie_cases.0.candidates.0.status_saat_ini', 'lolos')
+            ->assertJsonPath('data.tie_cases.0.candidates.1.siswa_id', $this->siswaB->id)
+            ->assertJsonPath('data.tie_cases.0.candidates.1.tiebreaker_score', 80)
+            ->assertJsonPath('data.tie_cases.0.candidates.1.status_saat_ini', 'tergeser');
 
-    public function test_admin_can_update_tiebreaker_rules_and_recalculate_placement(): void
-    {
-        // Default: Fisika adalah tiebreaker_default, sehingga Siswa A (Fisika 95) menang
         $this->assertDatabaseHas('hasil_seleksi', [
             'siswa_id' => $this->siswaA->id,
             'paket_menu_pilihan_id' => $this->paket->id,
             'is_tie_case' => true,
-        ]);
-
-        // Admin mengubah bobot tiebreaker ke mapel Kimia 100% (Siswa B = 98 vs Siswa A = 75)
-        $response = $this->actingAs($this->admin, 'web')
-            ->putJson(route('admin.hasil-penjurusan.tiebreaker.rules'), [
-                'periode_id' => $this->periode->id,
-                'recalculate' => true,
-                'rules' => [
-                    ['type' => 'mapel', 'mapel_id' => $this->mapelKimia->id, 'bobot' => 100],
-                ],
-            ]);
-
-        $response->assertOk()->assertJsonPath('success', true);
-
-        // Sekarang Siswa B yang lolos ke IPA Unggulan
-        $this->assertDatabaseHas('hasil_seleksi', [
-            'siswa_id' => $this->siswaB->id,
-            'paket_menu_pilihan_id' => $this->paket->id,
-            'is_tie_case' => true,
-        ]);
-        $this->assertDatabaseHas('hasil_seleksi', [
-            'siswa_id' => $this->siswaA->id,
-            'paket_menu_pilihan_id' => null,
         ]);
     }
 
@@ -232,13 +202,6 @@ class TiebreakerScreenTest extends TestCase
         $this->periode->update(['is_hasil_final' => true]);
 
         $this->actingAs($this->admin, 'web')
-            ->putJson(route('admin.hasil-penjurusan.tiebreaker.rules'), [
-                'periode_id' => $this->periode->id,
-                'rules' => [['type' => 'rata_6_mapel']],
-            ])
-            ->assertStatus(422);
-
-        $this->actingAs($this->admin, 'web')
             ->postJson(route('admin.hasil-penjurusan.tiebreaker.resolve'), [
                 'periode_id' => $this->periode->id,
                 'paket_id' => $this->paket->id,
@@ -249,24 +212,26 @@ class TiebreakerScreenTest extends TestCase
             ->assertStatus(422);
     }
 
-    public function test_admin_can_configure_weighted_tiebreaker_rules(): void
+    public function test_siswa_cannot_access_tiebreaker_screen(): void
     {
-        // Siswa A: Fisika 95, Kimia 75 | Siswa B: Fisika 80, Kimia 98
-        // Dengan bobot Fisika 30% + Kimia 70%:
-        // Siswa A = (95 * 0.3) + (75 * 0.7) = 28.5 + 52.5 = 81.0
-        // Siswa B = (80 * 0.3) + (98 * 0.7) = 24.0 + 68.6 = 92.6 -> Siswa B menang!
-        $response = $this->actingAs($this->admin, 'web')
-            ->putJson(route('admin.hasil-penjurusan.tiebreaker.rules'), [
-                'periode_id' => $this->periode->id,
-                'mode' => 'weighted',
-                'recalculate' => true,
-                'rules' => [
-                    ['type' => 'mapel', 'mapel_id' => $this->mapelFisika->id, 'bobot' => 30],
-                    ['type' => 'mapel', 'mapel_id' => $this->mapelKimia->id, 'bobot' => 70],
-                ],
-            ]);
+        $this->actingAs($this->siswaA, 'siswa')
+            ->get(route('admin.hasil-penjurusan.tiebreaker', ['periode_id' => $this->periode->id]))
+            ->assertRedirect(route('login'));
+    }
 
-        $response->assertOk()->assertJsonPath('success', true);
+    public function test_admin_can_view_and_update_tiebreaker_priority_on_kelas_detail_page(): void
+    {
+        $this->actingAs($this->admin, 'web')
+            ->get(route('paket-menu.show', ['identifier' => $this->paket->id]))
+            ->assertOk()
+            ->assertSee('Kasus Nilai Sama di Batas Kuota');
+
+        // Ubah nilai prioritas kelas menjadi Kimia (Siswa B = 98 vs Siswa A = 75)
+        $this->actingAs($this->admin, 'web')
+            ->put(route('paket-menu.tiebreaker.save', ['paket' => $this->paket->id]), [
+                'mapel_ids' => [$this->mapelKimia->id],
+            ])
+            ->assertRedirect();
 
         $this->assertDatabaseHas('hasil_seleksi', [
             'siswa_id' => $this->siswaB->id,
@@ -274,56 +239,17 @@ class TiebreakerScreenTest extends TestCase
             'is_tie_case' => true,
         ]);
 
+        // Reset kembali ke default (Fisika is_tiebreaker_default -> Siswa A menang lagi)
         $this->actingAs($this->admin, 'web')
-            ->getJson(route('admin.hasil-penjurusan.tiebreaker', ['periode_id' => $this->periode->id]))
-            ->assertOk()
-            ->assertJsonPath('data.mode', 'weighted')
-            ->assertJsonPath('data.tie_cases.0.candidates.0.tiebreaker_score', 92.6);
-    }
-
-    public function test_admin_can_configure_per_class_tiebreaker_rules_and_reset(): void
-    {
-        // Set aturan khusus untuk kelas $this->paket: prioritaskan Kimia (Siswa B = 98 menang)
-        $this->actingAs($this->admin, 'web')
-            ->putJson(route('admin.hasil-penjurusan.tiebreaker.rules'), [
-                'periode_id' => $this->periode->id,
-                'paket_id' => $this->paket->id,
-                'mode' => 'weighted',
-                'recalculate' => true,
-                'rules' => [
-                    ['type' => 'mapel', 'mapel_id' => $this->mapelKimia->id, 'bobot' => 100],
-                ],
+            ->put(route('paket-menu.tiebreaker.save', ['paket' => $this->paket->id]), [
+                'reset_to_default' => 1,
             ])
-            ->assertOk()
-            ->assertJsonPath('success', true);
-
-        $this->assertDatabaseHas('hasil_seleksi', [
-            'siswa_id' => $this->siswaB->id,
-            'paket_menu_pilihan_id' => $this->paket->id,
-        ]);
-
-        // Reset kelas kembali ke default periode (Fisika tiebreaker_default -> Siswa A menang lagi)
-        $this->actingAs($this->admin, 'web')
-            ->putJson(route('admin.hasil-penjurusan.tiebreaker.rules'), [
-                'periode_id' => $this->periode->id,
-                'paket_id' => $this->paket->id,
-                'reset_to_periode' => true,
-                'recalculate' => true,
-            ])
-            ->assertOk()
-            ->assertJsonPath('success', true);
+            ->assertRedirect();
 
         $this->assertNull($this->paket->fresh()->tiebreaker_rules);
         $this->assertDatabaseHas('hasil_seleksi', [
             'siswa_id' => $this->siswaA->id,
             'paket_menu_pilihan_id' => $this->paket->id,
         ]);
-    }
-
-    public function test_siswa_cannot_access_tiebreaker_screen(): void
-    {
-        $this->actingAs($this->siswaA, 'siswa')
-            ->get(route('admin.hasil-penjurusan.tiebreaker', ['periode_id' => $this->periode->id]))
-            ->assertRedirect(route('login'));
     }
 }

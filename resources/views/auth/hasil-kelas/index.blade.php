@@ -173,17 +173,6 @@
 
                 </div>
                 <div class="flex flex-row items-center gap-2">
-                    @if ($periode)
-                        <a href="{{ route('admin.hasil-penjurusan.tiebreaker', ['periode_id' => $periode->id]) }}"
-                            class="negative-primary-button w-fit whitespace-nowrap">
-                            Atur &amp; Cek Tiebreaker
-                            @if (!empty($tieCasesCount) && $tieCasesCount > 0)
-                                <span class="ml-1 rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-800">
-                                    {{ $tieCasesCount }}
-                                </span>
-                            @endif
-                        </a>
-                    @endif
                 @if (!$isFinal)
                     @if (!$results->isEmpty())
                         <button type="button"

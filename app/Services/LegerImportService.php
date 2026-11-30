@@ -29,7 +29,7 @@ class LegerImportService
      *
      * @throws Exception
      */
-    public function importFromXlsx(string $filePath, ?string $uploadedBy = null, ?string $kelasAsalId = null, ?string $angkatanFromForm = null, bool $appendNewSubjectsOnly = false): array
+    public function importFromXlsx(string $filePath, ?string $uploadedBy = null, ?string $kelasAsalId = null, ?string $angkatanFromForm = null, bool $appendNewSubjectsOnly = false, ?string $forcedSemester = null): array
     {
         $uploadedBy = $uploadedBy ?? Auth::id();
 
@@ -46,6 +46,9 @@ class LegerImportService
 
         // 2. Ekstrak Metadata (Tahun Ajaran, Semester, Kelas) dari header Excel
         $metadata = $this->extractMetadata($rawRows);
+        if (! empty($forcedSemester)) {
+            $metadata['semester'] = ucfirst(strtolower(trim($forcedSemester)));
+        }
 
         // Penentuan Model Kelas Asal (dari parameter kelas_asal_id, atau fallback ke metadata Excel)
         $kelasAsalModel = null;
@@ -69,14 +72,16 @@ class LegerImportService
         $rawAngkatan = ! empty($angkatanFromForm) ? $angkatanFromForm : ($metadata['tahun_ajaran'] ?? date('Y'));
         $angkatan = $this->extractTahunAngkatan($rawAngkatan);
 
-        // 2b. Cek Batasan 1 Kelas & Angkatan Hanya Boleh 1 File Excel Leger (kecuali mode append mapel baru)
+        // 2b. Cek Batasan 1 Kelas, Angkatan, & Semester Hanya Boleh 1 File Excel Leger (kecuali mode append mapel baru)
+        $semester = $metadata['semester'];
         $existingUpload = RiwayatUploadLeger::where('nama_kelas', $kelasNama)
             ->where('angkatan', $angkatan)
+            ->where('semester', $semester)
             ->where('status', 'completed')
             ->first();
 
         if ($existingUpload && ! $appendNewSubjectsOnly) {
-            throw new Exception("File Leger Excel untuk Kelas '{$kelasNama}' Angkatan '{$angkatan}' sudah pernah diunggah ({$existingUpload->file_name}). Satu kelas dan angkatan hanya diizinkan mengunggah 1 file Excel.");
+            throw new Exception("File Leger Excel untuk Kelas '{$kelasNama}' Angkatan '{$angkatan}' Semester '{$semester}' sudah pernah diunggah ({$existingUpload->file_name}). Satu kelas, angkatan, dan semester hanya diizinkan mengunggah 1 file Excel.");
         }
 
         $isAppendMode = $existingUpload !== null && $appendNewSubjectsOnly;
@@ -375,6 +380,7 @@ class LegerImportService
                 [
                     'nama_kelas' => $kelasNama,
                     'angkatan' => $angkatan,
+                    'semester' => $metadata['semester'],
                 ],
                 [
                     'id' => (string) Str::uuid(),

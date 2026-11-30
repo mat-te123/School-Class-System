@@ -7,6 +7,7 @@ use App\Models\MasterMataPelajaran;
 use App\Models\PaketMenuPilihan;
 use App\Models\PendaftaranPilihan;
 use App\Models\PeriodePendaftaran;
+use App\Services\PenjurusanPlacementService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -340,7 +341,91 @@ class PaketMenuPilihanController extends Controller
             ]);
         }
 
-        return view('any.kelas.kelas-detail', compact('paketMenu', 'kriteriaBobotMenu', 'isAdmin', 'mapel', 'bobotByMapel'));
+        $defaultTiebreakerMapelIds = $isAdmin
+            ? $mapel->where('is_tiebreaker_default', true)->pluck('id')->values()->all()
+            : [];
+        $customMapelIds = is_array($paketMenu->tiebreaker_rules) && ! empty($paketMenu->tiebreaker_rules['mapel_ids'])
+            ? array_values($paketMenu->tiebreaker_rules['mapel_ids'])
+            : [];
+        $isCustomTiebreaker = ! empty($customMapelIds);
+        $selectedTiebreakerMapelIds = $isCustomTiebreaker ? $customMapelIds : $defaultTiebreakerMapelIds;
+
+        $tieCase = null;
+        $isHasilFinal = false;
+        if ($isAdmin && $paketMenu->periode_id) {
+            $paketMenu->loadMissing('periode');
+            $isHasilFinal = (bool) ($paketMenu->periode?->is_hasil_final ?? false);
+            $tieCases = app(PenjurusanPlacementService::class)->getTieCases($paketMenu->periode_id);
+            $tieCase = collect($tieCases)->firstWhere('paket_id', $paketMenu->id);
+        }
+
+        return view('any.kelas.kelas-detail', compact(
+            'paketMenu',
+            'kriteriaBobotMenu',
+            'isAdmin',
+            'mapel',
+            'bobotByMapel',
+            'defaultTiebreakerMapelIds',
+            'selectedTiebreakerMapelIds',
+            'isCustomTiebreaker',
+            'tieCase',
+            'isHasilFinal'
+        ));
+    }
+
+    /**
+     * Menyimpan pengaturan mapel nilai prioritas tiebreaker untuk kelas tertentu (Khusus Role Admin).
+     */
+    public function saveTiebreaker(Request $request, string $paket)
+    {
+        $user = Auth::guard('web')->user();
+
+        if (! $user || $user->role !== 'admin') {
+            abort($user ? 403 : 401);
+        }
+
+        $validated = $request->validate([
+            'reset_to_default' => ['nullable', 'boolean'],
+            'mapel_ids' => ['nullable', 'array'],
+            'mapel_ids.*' => ['uuid', 'exists:master_mata_pelajaran,id'],
+        ]);
+
+        $paketMenu = PaketMenuPilihan::with('periode')->findOrFail($paket);
+        if ($paketMenu->periode?->is_hasil_final) {
+            if ($request->wantsJson() || $request->ajax()) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Hasil penjurusan sudah dikunci. Buka kunci terlebih dahulu untuk mengubah tiebreaker.',
+                ], 422);
+            }
+
+            return back()->with('error', 'Hasil penjurusan sudah dikunci. Buka kunci terlebih dahulu untuk mengubah tiebreaker.');
+        }
+
+        $mapelIds = array_values(array_unique($validated['mapel_ids'] ?? []));
+        if ($request->boolean('reset_to_default') || empty($mapelIds)) {
+            $paketMenu->update(['tiebreaker_rules' => null]);
+            $message = 'Pengaturan tiebreaker kelas dikembalikan ke mata pelajaran prioritas default.';
+        } else {
+            $paketMenu->update([
+                'tiebreaker_rules' => ['mapel_ids' => $mapelIds],
+            ]);
+            $message = 'Pengaturan tiebreaker nilai prioritas kelas berhasil disimpan.';
+        }
+
+        if ($paketMenu->periode_id) {
+            app(PenjurusanPlacementService::class)->calculatePlacement($paketMenu->periode_id);
+        }
+
+        if ($request->wantsJson() || $request->ajax()) {
+            return response()->json([
+                'success' => true,
+                'message' => $message,
+                'data' => $paketMenu->fresh(),
+            ]);
+        }
+
+        return back()->with('success', $message);
     }
 
     /**

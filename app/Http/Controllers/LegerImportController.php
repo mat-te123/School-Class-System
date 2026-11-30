@@ -42,6 +42,10 @@ class LegerImportController extends Controller
             return redirect()->back()->with('error', 'Akses ditolak. Hanya admin yang dapat mengunggah file Leger Excel.');
         }
 
+        if ($request->hasFile('excel_file_ganjil') || $request->hasFile('excel_file_genap')) {
+            return $this->handleDualSemesterImport($request);
+        }
+
         // 1. Deteksi file yang diunggah
         $uploadedFile = $request->file('file')
             ?? $request->file('excel')
@@ -275,6 +279,172 @@ class LegerImportController extends Controller
         }
 
         return view('leger.history', compact('history'));
+    }
+
+    /**
+     * Menangani unggah 2 file Excel Leger sekaligus (Semester Ganjil & Semester Genap).
+     */
+    private function handleDualSemesterImport(Request $request)
+    {
+        $fileGanjil = $request->file('excel_file_ganjil');
+        $fileGenap = $request->file('excel_file_genap');
+
+        $errors = [];
+        if (! $fileGanjil) {
+            $errors['excel_file_ganjil'] = ['File Excel Semester Ganjil wajib diunggah.'];
+        } elseif ($err = $this->validateExcelFile($fileGanjil)) {
+            $errors['excel_file_ganjil'] = [$err];
+        }
+
+        if (! $fileGenap) {
+            $errors['excel_file_genap'] = ['File Excel Semester Genap wajib diunggah.'];
+        } elseif ($err = $this->validateExcelFile($fileGenap)) {
+            $errors['excel_file_genap'] = [$err];
+        }
+
+        $kelasAsalId = $request->input('kelas_asal_id') ?? $request->input('kelas_id');
+        $angkatanInput = $request->input('angkatan');
+        $kelasModel = null;
+
+        if (empty($kelasAsalId)) {
+            $errors['kelas_asal_id'] = ['Field kelas_asal_id wajib diisi.'];
+        } else {
+            $kelasModel = KelasAsal::where('id', $kelasAsalId)
+                ->orWhere('nama_kelas', $kelasAsalId)
+                ->first();
+            if (! $kelasModel) {
+                $errors['kelas_asal_id'] = ['Kelas asal dengan ID atau nama tersebut tidak ditemukan.'];
+            }
+        }
+
+        if (empty($angkatanInput)) {
+            $errors['angkatan'] = ['Field angkatan wajib diisi. Contoh: 2024 atau 2024/2025'];
+        }
+
+        if (! empty($errors)) {
+            if ($request->wantsJson() || $request->ajax()) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Validasi gagal.',
+                    'errors' => $errors,
+                ], 422);
+            }
+
+            return redirect()->back()->with('error', reset($errors)[0]);
+        }
+
+        $angkatan = $this->extractTahunAngkatan($angkatanInput);
+        $kelasNama = $kelasModel->nama_kelas;
+        $appendNewSubjects = $request->boolean('append_new_subjects', false);
+
+        foreach (['Ganjil', 'Genap'] as $semester) {
+            $duplicate = RiwayatUploadLeger::where('kelas_asal_id', $kelasModel->id)
+                ->where('angkatan', $angkatan)
+                ->where('semester', $semester)
+                ->where('status', 'completed')
+                ->first();
+
+            if ($duplicate && ! $appendNewSubjects) {
+                $msg = "File Leger untuk Kelas '{$kelasNama}' Angkatan '{$angkatan}' Semester '{$semester}' sudah pernah diunggah ({$duplicate->file_name}).";
+                if ($request->wantsJson() || $request->ajax()) {
+                    return response()->json(['success' => false, 'message' => $msg], 409);
+                }
+
+                return redirect()->back()->with('error', $msg);
+            }
+        }
+
+        try {
+            $storedGanjil = $this->storeUploadedLegerFile($fileGanjil, 'ganjil');
+            $storedGenap = $this->storeUploadedLegerFile($fileGenap, 'genap');
+            $userId = Auth::id() ?? $request->user()?->id;
+
+            if ($request->boolean('sync', false)) {
+                $resultGanjil = $this->importService->importFromXlsx(
+                    $storedGanjil['fullPath'],
+                    $userId,
+                    $kelasAsalId,
+                    $angkatan,
+                    $appendNewSubjects,
+                    'Ganjil'
+                );
+                $resultGenap = $this->importService->importFromXlsx(
+                    $storedGenap['fullPath'],
+                    $userId,
+                    $kelasAsalId,
+                    $angkatan,
+                    $appendNewSubjects,
+                    'Genap'
+                );
+
+                return $this->handleWriteResponse($request, [
+                    'success' => true,
+                    'message' => 'File XLSX Leger Semester Ganjil dan Semester Genap berhasil diimpor.',
+                    'summary' => [
+                        'ganjil' => $resultGanjil,
+                        'genap' => $resultGenap,
+                    ],
+                ]);
+            }
+
+            ProcessLegerImportJob::dispatch($storedGanjil['fullPath'], $userId, $kelasAsalId, $angkatan, $appendNewSubjects, 'Ganjil');
+            ProcessLegerImportJob::dispatch($storedGenap['fullPath'], $userId, $kelasAsalId, $angkatan, $appendNewSubjects, 'Genap');
+
+            return $this->handleWriteResponse($request, [
+                'success' => true,
+                'message' => 'File XLSX Leger Semester Ganjil dan Semester Genap berhasil diterima dan sedang diproses.',
+                'status' => 'queued',
+                'kelas' => $kelasNama,
+                'angkatan' => $angkatan,
+            ], 202);
+        } catch (Exception $e) {
+            if ($request->wantsJson() || $request->ajax()) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Gagal mengunggah file XLSX: '.$e->getMessage(),
+                ], 500);
+            }
+            report($e);
+
+            return redirect()->back()->with('error', 'Gagal mengunggah file XLSX. Periksa file dan data yang dikirim, lalu coba lagi.');
+        }
+    }
+
+    /**
+     * Memvalidasi ekstensi dan ukuran file Excel yang diunggah.
+     */
+    private function validateExcelFile($uploadedFile): ?string
+    {
+        $extension = strtolower($uploadedFile->getClientOriginalExtension());
+        if (! in_array($extension, ['xlsx', 'xls'])) {
+            return 'Format file harus berupa .xlsx atau .xls';
+        }
+
+        if ($uploadedFile->getSize() > 5 * 1024 * 1024) {
+            return 'Ukuran file maksimal 5 MB.';
+        }
+
+        return null;
+    }
+
+    /**
+     * Menyimpan file Excel leger yang diunggah ke storage dan mengembalikan path lengkapnya.
+     */
+    private function storeUploadedLegerFile($uploadedFile, string $prefix): array
+    {
+        $extension = strtolower($uploadedFile->getClientOriginalExtension());
+        $fileName = "leger_{$prefix}_".Str::uuid().'.'.$extension;
+        $savedPath = $uploadedFile->storeAs('leger_imports', $fileName);
+        $fullPath = storage_path('app/'.$savedPath);
+
+        if (! file_exists($fullPath) && file_exists(storage_path('app/private/'.$savedPath))) {
+            $fullPath = storage_path('app/private/'.$savedPath);
+        }
+
+        return [
+            'fileName' => $fileName,
+            'fullPath' => $fullPath,
+        ];
     }
 
     /**

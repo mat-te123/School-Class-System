@@ -85,20 +85,6 @@ Route::middleware(['auth:siswa'])->group(function () {
     Route::get('/siswa/hasil-penempatan', [PendaftaranPilihanController::class, 'hasilPenempatanSiswa'])->name('siswa.hasil-penempatan');
     Route::get('/siswa/live-ranking', [PendaftaranPilihanController::class, 'liveRankingSiswa'])->name('siswa.live-ranking');
     Route::get('/siswa/hasil-sementara', [PendaftaranPilihanController::class, 'hasilSementaraSiswa'])->name('siswa.hasil-sementara');
-
-    // Dashboard siswa (render Blade view)
-    Route::get('/siswa/dashboard', [SiswaDashboardController::class, 'index'])->name('siswa.dashboard');
-
-    // Pertukaran kelas/paket siswa
-    Route::get('/siswa/pertukaran', [SiswaPertukaranController::class, 'index'])->name('siswa.pertukaran.index');
-    Route::post('/siswa/pertukaran', [SiswaPertukaranController::class, 'store'])->name('siswa.pertukaran.store');
-    Route::delete('/siswa/pertukaran/{id}', [SiswaPertukaranController::class, 'cancel'])->name('siswa.pertukaran.cancel');
-
-    // Periode Pendaftaran (Melihat Periode Aktif & Memilih Kelas dari Periode)
-    Route::get('/siswa/periode', [SiswaPeriodeController::class, 'index'])->name('siswa.periode.index');
-    Route::get('/siswa/periode/{id}', [SiswaPeriodeController::class, 'show'])->name('siswa.periode.show');
-    Route::post('/siswa/periode/{id}/pilih-kelas', [SiswaPeriodeController::class, 'store'])->name('siswa.periode.store');
-    Route::put('/siswa/periode/{id}/pilih-kelas', [SiswaPeriodeController::class, 'update'])->name('siswa.periode.update');
 });
 
 // Route yang wajib login (bisa dari Siswa maupun Admin / Guru BK)
@@ -138,16 +124,9 @@ Route::middleware(['auth:web'])->group(function () {
     Route::post('/nilai-siswa/import-mapel', [NilaiSiswaController::class, 'importMapel'])->name('nilai-siswa.import-mapel');
     Route::put('/nilai-siswa/{id}', [NilaiSiswaController::class, 'update'])->name('nilai-siswa.update');
 
-    Route::get('admin/periode-penjurusan', function (Request $request) {
-        if (Auth::guard('siswa')->check()) {
-            return redirect()->route('siswa.periode.index');
-        }
-        if (! Auth::guard('web')->check()) {
-            return redirect()->guest(route('login'));
-        }
-
-        return app(PeriodePenjurusanController::class)->index($request);
-    })->withoutMiddleware(['auth:web'])->name('admin-periode-penjurusan.index');
+    Route::get('admin/periode-penjurusan', [PeriodePenjurusanController::class, 'adminIndex'])
+        ->withoutMiddleware(['auth:web'])
+        ->name('admin-periode-penjurusan.index');
     Route::get('admin/periode-penjurusan/{id}', [PeriodePenjurusanController::class, 'show'])->name('periode-penjurusan.show');
 
     Route::post('/periode-penjurusan', [PeriodePenjurusanController::class, 'store'])->name('periode-penjurusan.store');
@@ -174,49 +153,16 @@ Route::middleware(['auth:web'])->group(function () {
     Route::delete('/master-mata-pelajaran/{id}', [MasterMataPelajaranController::class, 'destroy'])->name('master-mapel.destroy');
 
     // Siswa CRUD (Khusus Admin)
-    Route::get('admin/siswa', function (Request $request) {
-        if (Auth::guard('siswa')->check()) {
-            return redirect()->route('siswa.dashboard');
-        }
-        if (! Auth::guard('web')->check()) {
-            return redirect()->guest(route('login'));
-        }
-
-        return app(SiswaController::class)->index($request);
-    })->withoutMiddleware(['auth:web'])->name('admin-siswa.index');
+    Route::get('admin/siswa', [SiswaController::class, 'adminIndex'])
+        ->withoutMiddleware(['auth:web'])
+        ->name('admin-siswa.index');
     Route::get('/siswa', [SiswaController::class, 'index'])->name('siswa.index');
     Route::get('/siswa/{id}', [SiswaController::class, 'show'])->name('siswa.show');
     Route::post('/siswa', [SiswaController::class, 'store'])->name('siswa.store');
     Route::put('/siswa/{id}', [SiswaController::class, 'update'])->name('siswa.update');
     Route::delete('/siswa/{id}', [SiswaController::class, 'destroy'])->name('siswa.destroy');
 
-    // Route Review Pengajuan Pilihan Siswa (FR-19, FR-40 s/d FR-44)
-    Route::get('/admin/pendaftaran-pilihan', [AdminPendaftaranReviewController::class, 'index'])->name('admin-pendaftaran.index');
-    Route::get('/admin/pendaftaran-pilihan/{id}', [AdminPendaftaranReviewController::class, 'show'])->name('admin-pendaftaran.show');
-    Route::get('/admin/pendaftaran-pilihan/{id}/dokumen', [AdminPendaftaranReviewController::class, 'downloadDokumen'])->name('admin-pendaftaran.dokumen');
-    Route::get('/admin/siswa/status-pilihan', [AdminPendaftaranReviewController::class, 'statusPilihan'])->name('admin.siswa.status-pilihan');
-    Route::get('/admin/siswa/{siswaId}/pilihan', [AdminPendaftaranReviewController::class, 'prioritasPilihanSiswa'])->name('admin.siswa.pilihan');
-
-    // ===== Route Manajemen Hasil Penjurusan (Admin) =====
-    Route::post('/admin/hasil-penjurusan/process', [AdminHasilPenjurusanController::class, 'runProcess'])->name('admin.hasil-penjurusan.process');
-    Route::get('/admin/hasil-penjurusan', [AdminHasilPenjurusanController::class, 'index'])->name('admin.hasil-penjurusan.index');
-    Route::get('/admin/hasil-penjurusan/rekap-kuota', [AdminHasilPenjurusanController::class, 'rekapKuota'])->name('admin.hasil-penjurusan.rekap-kuota');
-    Route::get('/admin/hasil-penjurusan/siswa/{siswaId}', [AdminHasilPenjurusanController::class, 'showSiswa'])->name('admin.hasil-penjurusan.show-siswa');
-    Route::put('/admin/hasil-penjurusan/{hasilId}/override', [AdminHasilPenjurusanController::class, 'overrideHasil'])->name('admin.hasil-penjurusan.override');
-    Route::post('/admin/hasil-penjurusan/lock', [AdminHasilPenjurusanController::class, 'lockFinal'])->name('admin.hasil-penjurusan.lock');
-    Route::post('/admin/hasil-penjurusan/unlock', [AdminHasilPenjurusanController::class, 'unlockFinal'])->name('admin.hasil-penjurusan.unlock');
-    Route::post('/admin/hasil-penjurusan/publish', [AdminHasilPenjurusanController::class, 'publishHasil'])->name('admin.hasil-penjurusan.publish');
-    Route::post('/admin/hasil-penjurusan/unpublish', [AdminHasilPenjurusanController::class, 'unpublishHasil'])->name('admin.hasil-penjurusan.unpublish');
-
-    // ===== Route Manajemen Pertukaran (Admin) =====
-    Route::get('/admin/pertukaran', [AdminPertukaranController::class, 'index'])->name('admin.pertukaran.index');
-    Route::get('/admin/pertukaran/{id}', [AdminPertukaranController::class, 'show'])->name('admin.pertukaran.show');
-    Route::get('/admin/pertukaran/{id}/dokumen', [AdminPertukaranController::class, 'downloadDokumen'])->name('admin.pertukaran.dokumen');
-    Route::put('/admin/pertukaran/{id}/approve', [AdminPertukaranController::class, 'approve'])->name('admin.pertukaran.approve');
-    Route::put('/admin/pertukaran/{id}/reject', [AdminPertukaranController::class, 'reject'])->name('admin.pertukaran.reject');
-
     // ===== Route Laporan & Ekspor (Admin) =====
-    Route::get('/admin/pemantauan-minat', [PemantauanMinatController::class, 'index'])->name('admin.pemantauan-minat.index');
     Route::get('/admin/laporan/hasil-penjurusan', [AdminLaporanController::class, 'hasilPenjurusan'])->name('admin.laporan.hasil-penjurusan');
     Route::get('/admin/laporan/minat-siswa', [AdminLaporanController::class, 'minatSiswa'])->name('admin.laporan.minat-siswa');
     Route::get('/admin/laporan/peminat-vs-kuota', [AdminLaporanController::class, 'peminatVsKuota'])->name('admin.laporan.peminat-vs-kuota');
@@ -369,6 +315,7 @@ Route::middleware(['auth:web'])->group(function () {
         Route::get('/admin/paket-menu-pilihan', 'index')->name('admin-paket-menu.index');
         Route::post('/paket-menu-pilihan', 'store')->name('paket-menu.store');
         Route::put('/paket-menu-pilihan/{identifier}', 'update')->name('paket-menu.update');
+        Route::put('/paket-menu-pilihan/{paket}/tiebreaker', 'saveTiebreaker')->whereUuid('paket')->name('paket-menu.tiebreaker.save');
         Route::delete('/paket-menu-pilihan/{identifier}', 'destroy')->name('paket-menu.destroy');
     });
 
@@ -419,7 +366,6 @@ Route::middleware(['auth:web'])->group(function () {
         Route::post('/publish', 'publish')->name('admin.hasil-penjurusan.publish');
         Route::post('/unpublish', 'unpublish')->name('admin.hasil-penjurusan.unpublish');
         Route::get('/tiebreaker', 'tiebreaker')->name('admin.hasil-penjurusan.tiebreaker');
-        Route::put('/tiebreaker/rules', 'updateTiebreakerRules')->name('admin.hasil-penjurusan.tiebreaker.rules');
         Route::post('/tiebreaker/resolve', 'resolveTiebreaker')->name('admin.hasil-penjurusan.tiebreaker.resolve');
     });
 

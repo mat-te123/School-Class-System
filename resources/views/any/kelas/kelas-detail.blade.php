@@ -65,12 +65,6 @@
                 @endif
 
             </div>
-            @if ($isAdmin && $paketMenu->periode_id)
-                <a href="{{ route('admin.hasil-penjurusan.tiebreaker', ['periode_id' => $paketMenu->periode_id, 'paket_id' => $paketMenu->id, 'tab' => 'rules']) }}"
-                    class="negative-primary-button w-fit whitespace-nowrap">
-                    Atur Tiebreaker Kelas
-                </a>
-            @endif
         </div>
 
         @if ($isAdmin)
@@ -171,6 +165,99 @@
 
                     </div>
                 </form>
+            @endif
+
+            {{-- Kasus Nilai Sama di Batas Kuota --}}
+            @if (! empty($tieCase))
+                @php
+                    $lolosCandidates = collect($tieCase['candidates'])->where('status_saat_ini', 'lolos')->values();
+                    $tergeserCandidates = collect($tieCase['candidates'])->where('status_saat_ini', 'tergeser')->values();
+                @endphp
+                <div class="mt-4 flex flex-col gap-4 rounded-lg border border-amber-300 bg-amber-50 p-5">
+                    <div class="flex flex-col gap-1">
+                        <h3 class="text-lg font-semibold text-amber-900">
+                            Kasus Nilai Sama di Batas Kuota (Skor {{ $tieCase['cutoff_score'] }})
+                        </h3>
+                        <p class="text-sm text-amber-800">
+                            Terdapat siswa dengan skor penempatan sama pada batas kuota kelas {{ $paketMenu->nama_menu }}.
+                        </p>
+                    </div>
+
+                    <div class="table-container bg-white">
+                        <table class="data-table w-full">
+                            <thead>
+                                <tr>
+                                    <th>Nama Siswa</th>
+                                    <th>NISN</th>
+                                    <th>Skor Penempatan</th>
+                                    <th>Nilai Prioritas</th>
+                                    <th>Status</th>
+                                    <th>Keterangan</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach ($tieCase['candidates'] as $cand)
+                                    <tr>
+                                        <td>{{ $cand['nama_lengkap'] }}</td>
+                                        <td>{{ $cand['nisn'] }}</td>
+                                        <td>{{ $cand['skor_penempatan'] }}</td>
+                                        <td class="font-semibold">{{ $cand['tiebreaker_score'] }}</td>
+                                        <td>
+                                            <span class="rounded-full px-2.5 py-0.5 text-xs font-medium {{ $cand['status_saat_ini'] === 'lolos' ? 'bg-green-100 text-green-800' : 'bg-red-100 text-red-800' }}">
+                                                {{ ucfirst($cand['status_saat_ini']) }}
+                                            </span>
+                                        </td>
+                                        <td class="text-xs text-slate-600">{{ $cand['tiebreaker_reason'] ?? '-' }}</td>
+                                    </tr>
+                                @endforeach
+                            </tbody>
+                        </table>
+                    </div>
+
+                    @if (! ($isHasilFinal ?? false) && $lolosCandidates->isNotEmpty() && $tergeserCandidates->isNotEmpty())
+                        <form method="POST" action="{{ route('admin.hasil-penjurusan.tiebreaker.resolve') }}"
+                            class="grid gap-3 rounded-lg border border-amber-200 bg-white p-4 md:grid-cols-3">
+                            @csrf
+                            <input type="hidden" name="periode_id" value="{{ $paketMenu->periode_id }}">
+                            <input type="hidden" name="paket_id" value="{{ $paketMenu->id }}">
+
+                            <div class="flex flex-col gap-1">
+                                <label for="winner_siswa_id" class="text-xs font-medium text-slate-700">Diloloskan (Masuk Kuota)</label>
+                                <select id="winner_siswa_id" name="winner_siswa_id" required class="select-primary text-sm">
+                                    @foreach ($tergeserCandidates as $cand)
+                                        <option value="{{ $cand['siswa_id'] }}">
+                                            {{ $cand['nama_lengkap'] }} (Prioritas: {{ $cand['tiebreaker_score'] }})
+                                        </option>
+                                    @endforeach
+                                </select>
+                            </div>
+
+                            <div class="flex flex-col gap-1">
+                                <label for="loser_siswa_id" class="text-xs font-medium text-slate-700">Digeser (Keluar Kuota)</label>
+                                <select id="loser_siswa_id" name="loser_siswa_id" required class="select-primary text-sm">
+                                    @foreach ($lolosCandidates as $cand)
+                                        <option value="{{ $cand['siswa_id'] }}">
+                                            {{ $cand['nama_lengkap'] }} (Prioritas: {{ $cand['tiebreaker_score'] }})
+                                        </option>
+                                    @endforeach
+                                </select>
+                            </div>
+
+                            <div class="flex flex-col gap-1">
+                                <label for="catatan_perubahan" class="text-xs font-medium text-slate-700">Catatan Perubahan</label>
+                                <input id="catatan_perubahan" name="catatan_perubahan" type="text" required maxlength="1000"
+                                    placeholder="Alasan penentuan manual..."
+                                    class="rounded-lg border border-slate-300 px-3 py-1.5 text-sm">
+                            </div>
+
+                            <div class="flex justify-end md:col-span-3">
+                                <button type="submit" class="primary-button w-fit text-sm">
+                                    Terapkan Keputusan Manual
+                                </button>
+                            </div>
+                        </form>
+                    @endif
+                </div>
             @endif
         @else
             <div class="table-container">

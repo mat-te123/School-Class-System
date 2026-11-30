@@ -35,11 +35,9 @@ class PenjurusanPlacementService
             ];
         }
 
-        // Get all nilai leger for students
+        // Get averaged nilai leger (Ganjil + Genap) for students
         $siswaIds = $pendaftaranList->pluck('siswa_id')->unique();
-        $nilaiLeger = NilaiLegerSiswa::whereIn('siswa_id', $siswaIds)
-            ->get()
-            ->keyBy('siswa_id');
+        $nilaiLeger = $this->resolveAveragedLegers($siswaIds, $periode->tahun_ajaran);
 
         // Get all kriteria bobot for all paket menu
         $paketIds = $pendaftaranList->flatMap(fn ($p) => $p->detailPendaftaran->pluck('paket_menu_pilihan_id'))->unique();
@@ -51,10 +49,6 @@ class PenjurusanPlacementService
         // Track kuota per paket (inisialisasi terisi = 0 untuk penempatan periode ini)
         $paketModels = PaketMenuPilihan::whereIn('id', $paketIds)->get();
         $paketNames = $paketModels->pluck('nama_menu', 'id')->toArray();
-        $defaultConfig = $periode->resolvedTiebreakerConfig();
-        $paketTiebreakerConfigs = $paketModels->mapWithKeys(fn ($p) => [
-            $p->id => $p->resolvedTiebreakerConfig($periode),
-        ])->all();
         $kuota = $paketModels->mapWithKeys(fn ($p) => [
             $p->id => [
                 'kapasitas' => (int) $p->kuota_kapasitas,
@@ -69,27 +63,26 @@ class PenjurusanPlacementService
         $choicesByRound = [];
         $maxRound = (int) ($periode->max_pilihan_siswa ?? 3);
         $mapelNamesById = MasterMataPelajaran::pluck('nama_mapel', 'id')->toArray();
-        $tiebreakerMapels = MasterMataPelajaran::where('is_tiebreaker_default', true)->pluck('nama_mapel')->toArray();
+        $defaultTiebreakerMapels = MasterMataPelajaran::where('is_tiebreaker_default', true)->pluck('nama_mapel')->toArray();
+        $paketTiebreakerMapels = $paketModels->mapWithKeys(fn ($p) => [
+            $p->id => $this->resolveTiebreakerMapelsForPaket($p, $defaultTiebreakerMapels, $mapelNamesById),
+        ])->all();
 
         foreach ($pendaftaranList as $pendaftaran) {
             $siswaId = $pendaftaran->siswa_id;
             $leger = $nilaiLeger->get($siswaId);
 
-            $tiebreakerScore = 0;
             $nilaiJson = $leger->nilai_json ?? [];
-            foreach ($tiebreakerMapels as $mapel) {
-                $tiebreakerScore += (float) ($nilaiJson[$mapel] ?? 0);
-            }
             $rata6Mapel = (float) ($leger?->rata_6_mapel ?? 0);
 
             foreach ($pendaftaran->detailPendaftaran as $detail) {
                 $paketId = $detail->paket_menu_pilihan_id;
                 $skor = $this->calculateScore($leger, $kriteriaBobot->get($paketId, collect()));
                 $round = (int) $detail->urutan_pilihan;
-                $cfg = $paketTiebreakerConfigs[$paketId] ?? $defaultConfig;
-                $weightedTiebreakerScore = $cfg['mode'] === 'weighted'
-                    ? $this->calculateWeightedTiebreakerScore($nilaiJson, $tiebreakerScore, count($tiebreakerMapels), $rata6Mapel, $cfg['items'], $mapelNamesById)
-                    : $tiebreakerScore;
+                $tiebreakerScore = $this->calculatePriorityScore(
+                    $nilaiJson,
+                    $paketTiebreakerMapels[$paketId] ?? $defaultTiebreakerMapels
+                );
 
                 $choicesByRound[$round][] = [
                     'siswa_id' => $siswaId,
@@ -97,7 +90,6 @@ class PenjurusanPlacementService
                     'urutan_pilihan' => $round,
                     'skor_penempatan' => $skor,
                     'tiebreaker_score' => $tiebreakerScore,
-                    'weighted_tiebreaker_score' => $weightedTiebreakerScore,
                     'rata_6_mapel' => $rata6Mapel,
                     'nilai_json' => $nilaiJson,
                     'tanggal_submit' => $pendaftaran->tanggal_submit,
@@ -121,16 +113,15 @@ class PenjurusanPlacementService
                 fn ($c) => ! isset($placedStudents[$c['siswa_id']])
             ));
 
-            // Kelompokkan dan urutkan kandidat per paket menggunakan aturan tiebreaker masing-masing kelas
+            // Kelompokkan dan urutkan kandidat per paket menggunakan nilai prioritas tiebreaker
             $candidatesByPaket = [];
             foreach ($roundCandidates as $c) {
                 $candidatesByPaket[$c['paket_id']][] = $c;
             }
 
             $sortedRoundCandidates = [];
-            foreach ($candidatesByPaket as $paketId => $group) {
-                $cfg = $paketTiebreakerConfigs[$paketId] ?? $defaultConfig;
-                usort($group, fn ($a, $b) => $this->compareCandidates($a, $b, $cfg['mode'], $cfg['items'], $mapelNamesById));
+            foreach ($candidatesByPaket as $group) {
+                usort($group, fn ($a, $b) => $this->compareCandidates($a, $b));
                 foreach ($group as $item) {
                     $sortedRoundCandidates[] = $item;
                 }
@@ -202,11 +193,10 @@ class PenjurusanPlacementService
                     continue;
                 }
 
-                $cfg = $paketTiebreakerConfigs[$paketId] ?? $defaultConfig;
                 $sampleLoser = reset($displacedAtCutoff);
                 foreach ($placedList as $winner) {
                     if ($winner['skor_penempatan'] === $cutoffScore && isset($resultsBySiswa[$winner['siswa_id']])) {
-                        $reason = $this->describeTieResolution($winner, $sampleLoser, $cfg['mode'], $cfg['items'], $mapelNamesById, true);
+                        $reason = $this->describeTieResolution($winner, $sampleLoser, true);
                         $resultsBySiswa[$winner['siswa_id']]['is_tie_case'] = true;
                         $resultsBySiswa[$winner['siswa_id']]['tiebreaker_reason'] = $reason;
                     }
@@ -268,6 +258,65 @@ class PenjurusanPlacementService
     }
 
     /**
+     * Menggabungkan dan menghitung rata-rata nilai semester (Ganjil & Genap) per siswa
+     * untuk digunakan dalam perhitungan skor penempatan periode terpilih.
+     */
+    private function resolveAveragedLegers($siswaIds, ?string $tahunAjaran = null)
+    {
+        $legersBySiswa = NilaiLegerSiswa::whereIn('siswa_id', $siswaIds)
+            ->get()
+            ->groupBy('siswa_id');
+
+        return $legersBySiswa->map(function ($legers) use ($tahunAjaran) {
+            if ($tahunAjaran !== null) {
+                $matching = $legers->where('tahun_ajaran', $tahunAjaran);
+                if ($matching->isNotEmpty()) {
+                    $legers = $matching->values();
+                }
+            }
+
+            if ($legers->count() === 1) {
+                return $legers->first();
+            }
+
+            $subjectScores = [];
+            $rata6List = [];
+            $rataAllList = [];
+
+            foreach ($legers as $leger) {
+                if (is_array($leger->nilai_json)) {
+                    foreach ($leger->nilai_json as $mapel => $nilai) {
+                        if ($nilai !== null && is_numeric($nilai)) {
+                            $subjectScores[$mapel][] = (float) $nilai;
+                        }
+                    }
+                }
+                if ($leger->rata_6_mapel !== null) {
+                    $rata6List[] = (float) $leger->rata_6_mapel;
+                }
+                if ($leger->rata_keseluruhan !== null) {
+                    $rataAllList[] = (float) $leger->rata_keseluruhan;
+                }
+            }
+
+            $averagedJson = [];
+            foreach ($subjectScores as $mapel => $scores) {
+                $averagedJson[$mapel] = round(array_sum($scores) / count($scores), 2);
+            }
+
+            $averaged = new NilaiLegerSiswa;
+            $averaged->siswa_id = $legers->first()->siswa_id;
+            $averaged->tahun_ajaran = $tahunAjaran ?? $legers->first()->tahun_ajaran;
+            $averaged->semester = 'Rata-rata';
+            $averaged->nilai_json = $averagedJson;
+            $averaged->rata_6_mapel = count($rata6List) > 0 ? round(array_sum($rata6List) / count($rata6List), 2) : 0.00;
+            $averaged->rata_keseluruhan = count($rataAllList) > 0 ? round(array_sum($rataAllList) / count($rataAllList), 2) : 0.00;
+
+            return $averaged;
+        });
+    }
+
+    /**
      * Calculate placement score based on kriteria bobot.
      */
     private function calculateScore(?NilaiLegerSiswa $leger, $kriteriaBobot): float
@@ -298,97 +347,58 @@ class PenjurusanPlacementService
     }
 
     /**
-     * Menghitung skor gabungan tiebreaker berdasarkan bobot (%) tiap kriteria.
+     * Mengambil daftar nama mapel prioritas tiebreaker untuk kelas tertentu (fallback ke default global).
      */
-    private function calculateWeightedTiebreakerScore(
-        array $nilaiJson,
-        float $tiebreakerDefaultSum,
-        int $tiebreakerDefaultCount,
-        float $rata6Mapel,
-        array $rules,
-        array $mapelNamesById
-    ): float {
-        $totalScore = 0.0;
-        $totalBobot = 0.0;
-
-        foreach ($rules as $rule) {
-            $bobot = (float) ($rule['bobot'] ?? 0);
-            if ($bobot <= 0) {
-                continue;
+    private function resolveTiebreakerMapelsForPaket(PaketMenuPilihan $paket, array $defaultMapels, array $mapelNamesById): array
+    {
+        $raw = $paket->tiebreaker_rules;
+        if (is_array($raw) && ! empty($raw['mapel_ids']) && is_array($raw['mapel_ids'])) {
+            $names = [];
+            foreach ($raw['mapel_ids'] as $id) {
+                if (isset($mapelNamesById[$id])) {
+                    $names[] = $mapelNamesById[$id];
+                }
             }
-
-            $type = $rule['type'] ?? '';
-            $nilai = 0.0;
-
-            if ($type === 'mapel' && ! empty($rule['mapel_id'])) {
-                $mapelName = $mapelNamesById[$rule['mapel_id']] ?? null;
-                $nilai = $mapelName ? (float) ($nilaiJson[$mapelName] ?? 0) : 0.0;
-            } elseif ($type === 'tiebreaker_default') {
-                $nilai = $tiebreakerDefaultCount > 0 ? ($tiebreakerDefaultSum / $tiebreakerDefaultCount) : 0.0;
-            } elseif ($type === 'rata_6_mapel') {
-                $nilai = $rata6Mapel;
-            } else {
-                continue;
+            if (! empty($names)) {
+                return $names;
             }
-
-            $totalScore += ($nilai * $bobot / 100);
-            $totalBobot += $bobot;
         }
 
-        if ($totalBobot > 0 && $totalBobot != 100.0) {
-            $totalScore = ($totalScore / $totalBobot) * 100;
-        }
-
-        return round($totalScore, 2);
+        return $defaultMapels;
     }
 
     /**
-     * Membandingkan dua kandidat sesuai mode & urutan aturan tiebreaker periode.
+     * Menghitung total nilai prioritas tiebreaker siswa berdasarkan daftar mapel prioritas.
      */
-    private function compareCandidates(array $a, array $b, string $mode, array $rules, array $mapelNamesById): int
+    private function calculatePriorityScore(array $nilaiJson, array $mapelNames): float
+    {
+        $score = 0.0;
+        foreach ($mapelNames as $mapel) {
+            $score += (float) ($nilaiJson[$mapel] ?? 0);
+        }
+
+        return $score;
+    }
+
+    /**
+     * Membandingkan dua kandidat berdasarkan skor penempatan lalu nilai prioritas tiebreaker.
+     */
+    private function compareCandidates(array $a, array $b): int
     {
         if ($a['skor_penempatan'] !== $b['skor_penempatan']) {
             return $b['skor_penempatan'] <=> $a['skor_penempatan'];
         }
 
-        if ($mode === 'weighted') {
-            if ($a['weighted_tiebreaker_score'] !== $b['weighted_tiebreaker_score']) {
-                return $b['weighted_tiebreaker_score'] <=> $a['weighted_tiebreaker_score'];
-            }
-            if ($a['rata_6_mapel'] !== $b['rata_6_mapel']) {
-                return $b['rata_6_mapel'] <=> $a['rata_6_mapel'];
-            }
-            if ($a['tanggal_submit'] != $b['tanggal_submit']) {
-                return $a['tanggal_submit'] <=> $b['tanggal_submit'];
-            }
-
-            return $a['siswa_id'] <=> $b['siswa_id'];
+        if ($a['tiebreaker_score'] !== $b['tiebreaker_score']) {
+            return $b['tiebreaker_score'] <=> $a['tiebreaker_score'];
         }
 
-        foreach ($rules as $rule) {
-            $type = $rule['type'] ?? '';
-            if ($type === 'mapel' && ! empty($rule['mapel_id'])) {
-                $mapelName = $mapelNamesById[$rule['mapel_id']] ?? null;
-                if ($mapelName) {
-                    $valA = (float) ($a['nilai_json'][$mapelName] ?? 0);
-                    $valB = (float) ($b['nilai_json'][$mapelName] ?? 0);
-                    if ($valA !== $valB) {
-                        return $valB <=> $valA;
-                    }
-                }
-            } elseif ($type === 'tiebreaker_default') {
-                if ($a['tiebreaker_score'] !== $b['tiebreaker_score']) {
-                    return $b['tiebreaker_score'] <=> $a['tiebreaker_score'];
-                }
-            } elseif ($type === 'rata_6_mapel') {
-                if ($a['rata_6_mapel'] !== $b['rata_6_mapel']) {
-                    return $b['rata_6_mapel'] <=> $a['rata_6_mapel'];
-                }
-            } elseif ($type === 'tanggal_submit') {
-                if ($a['tanggal_submit'] != $b['tanggal_submit']) {
-                    return $a['tanggal_submit'] <=> $b['tanggal_submit'];
-                }
-            }
+        if ($a['rata_6_mapel'] !== $b['rata_6_mapel']) {
+            return $b['rata_6_mapel'] <=> $a['rata_6_mapel'];
+        }
+
+        if ($a['tanggal_submit'] != $b['tanggal_submit']) {
+            return $a['tanggal_submit'] <=> $b['tanggal_submit'];
         }
 
         return $a['siswa_id'] <=> $b['siswa_id'];
@@ -397,30 +407,18 @@ class PenjurusanPlacementService
     /**
      * Menghasilkan penjelasan singkat kriteria yang memecah nilai sama.
      */
-    private function describeTieResolution(array $winner, array $loser, string $mode, array $rules, array $mapelNamesById, bool $isWinner): string
+    private function describeTieResolution(array $winner, array $loser, bool $isWinner): string
     {
-        if ($mode === 'weighted' && $winner['weighted_tiebreaker_score'] !== $loser['weighted_tiebreaker_score']) {
-            return ($isWinner ? 'Unggul' : 'Kalah')." pada skor bobot tiebreaker ({$winner['weighted_tiebreaker_score']} vs {$loser['weighted_tiebreaker_score']})";
+        if ($winner['tiebreaker_score'] !== $loser['tiebreaker_score']) {
+            return ($isWinner ? 'Unggul' : 'Kalah')." pada nilai prioritas ({$winner['tiebreaker_score']} vs {$loser['tiebreaker_score']})";
         }
 
-        foreach ($rules as $rule) {
-            $type = $rule['type'] ?? '';
-            if ($type === 'mapel' && ! empty($rule['mapel_id'])) {
-                $mapelName = $mapelNamesById[$rule['mapel_id']] ?? null;
-                if ($mapelName) {
-                    $valW = (float) ($winner['nilai_json'][$mapelName] ?? 0);
-                    $valL = (float) ($loser['nilai_json'][$mapelName] ?? 0);
-                    if ($valW !== $valL) {
-                        return ($isWinner ? 'Unggul' : 'Kalah')." pada mapel {$mapelName} ({$valW} vs {$valL})";
-                    }
-                }
-            } elseif ($type === 'tiebreaker_default' && $winner['tiebreaker_score'] !== $loser['tiebreaker_score']) {
-                return ($isWinner ? 'Unggul' : 'Kalah')." pada skor mapel tiebreaker ({$winner['tiebreaker_score']} vs {$loser['tiebreaker_score']})";
-            } elseif ($type === 'rata_6_mapel' && $winner['rata_6_mapel'] !== $loser['rata_6_mapel']) {
-                return ($isWinner ? 'Unggul' : 'Kalah')." pada rata-rata 6 mapel ({$winner['rata_6_mapel']} vs {$loser['rata_6_mapel']})";
-            } elseif ($type === 'tanggal_submit' && $winner['tanggal_submit'] != $loser['tanggal_submit']) {
-                return $isWinner ? 'Waktu submit pendaftaran lebih awal' : 'Waktu submit pendaftaran lebih akhir';
-            }
+        if ($winner['rata_6_mapel'] !== $loser['rata_6_mapel']) {
+            return ($isWinner ? 'Unggul' : 'Kalah')." pada rata-rata 6 mapel ({$winner['rata_6_mapel']} vs {$loser['rata_6_mapel']})";
+        }
+
+        if ($winner['tanggal_submit'] != $loser['tanggal_submit']) {
+            return $isWinner ? 'Waktu submit pendaftaran lebih awal' : 'Waktu submit pendaftaran lebih akhir';
         }
 
         return 'Diselesaikan secara deterministik oleh sistem';
@@ -450,7 +448,7 @@ class PenjurusanPlacementService
         }
 
         $siswaIds = $pendaftaranList->pluck('siswa_id')->unique();
-        $nilaiLeger = NilaiLegerSiswa::whereIn('siswa_id', $siswaIds)->get()->keyBy('siswa_id');
+        $nilaiLeger = $this->resolveAveragedLegers($siswaIds, $periode->tahun_ajaran);
         $hasilBySiswa = HasilSeleksi::with('paketMenuPilihan')
             ->where('periode_pendaftaran_id', $periodeId)
             ->get()
@@ -462,14 +460,12 @@ class PenjurusanPlacementService
             ->groupBy('paket_menu_pilihan_id');
 
         $mapelNamesById = MasterMataPelajaran::pluck('nama_mapel', 'id')->toArray();
-        $tiebreakerMapels = MasterMataPelajaran::where('is_tiebreaker_default', true)->pluck('nama_mapel')->toArray();
+        $defaultTiebreakerMapels = MasterMataPelajaran::where('is_tiebreaker_default', true)->pluck('nama_mapel')->toArray();
 
         $tieCases = [];
 
         foreach ($pakets as $paket) {
-            $cfg = $paket->resolvedTiebreakerConfig($periode);
-            $tiebreakerMode = $cfg['mode'];
-            $rules = $cfg['items'];
+            $paketTiebreakerMapels = $this->resolveTiebreakerMapelsForPaket($paket, $defaultTiebreakerMapels, $mapelNamesById);
             $placedInPaket = $hasilBySiswa->filter(fn ($h) => $h->paket_menu_pilihan_id === $paket->id);
             if ($placedInPaket->isEmpty()) {
                 continue;
@@ -503,14 +499,8 @@ class PenjurusanPlacementService
                 }
 
                 $nilaiJson = $leger?->nilai_json ?? [];
-                $tiebreakerScore = 0;
-                foreach ($tiebreakerMapels as $m) {
-                    $tiebreakerScore += (float) ($nilaiJson[$m] ?? 0);
-                }
+                $tiebreakerScore = $this->calculatePriorityScore($nilaiJson, $paketTiebreakerMapels);
                 $rata6Mapel = (float) ($leger?->rata_6_mapel ?? 0);
-                $displayTiebreakerScore = $tiebreakerMode === 'weighted'
-                    ? $this->calculateWeightedTiebreakerScore($nilaiJson, $tiebreakerScore, count($tiebreakerMapels), $rata6Mapel, $rules, $mapelNamesById)
-                    : $tiebreakerScore;
 
                 $candidates[] = [
                     'siswa_id' => $pendaftaran->siswa_id,
@@ -519,7 +509,7 @@ class PenjurusanPlacementService
                     'nisn' => $pendaftaran->siswa?->nisn ?? '-',
                     'urutan_pilihan' => $detail->urutan_pilihan,
                     'skor_penempatan' => $skor,
-                    'tiebreaker_score' => $displayTiebreakerScore,
+                    'tiebreaker_score' => $tiebreakerScore,
                     'rata_6_mapel' => $rata6Mapel,
                     'tanggal_submit' => $pendaftaran->tanggal_submit?->format('d/m/Y H:i:s') ?? '-',
                     'nilai_json' => $nilaiJson,
