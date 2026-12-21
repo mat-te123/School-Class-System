@@ -68,7 +68,7 @@
                             strlen($item->nama_periode) > 20
                                 ? substr($item->nama_periode, 0, 20) . '...'
                                 : $item->nama_periode;
-                        $isPublished = $item->status_pengumuman === 'AKTIF' ? true : false;
+                        $isPublished = $item->isPengumumanDibuka();
                     @endphp
                     <x-period-card :nama_periode="$nama_periode" :tahun_ajaran="$item->tahun_ajaran" :tanggal_buka="$tanggal_buka->format('d F Y')" :tanggal_tutup="$tanggal_tutup->format('d F Y')"
                         :is_active="$item->is_active" :item="$item" :is_published="$isPublished" />
@@ -103,7 +103,9 @@
         @endif
 
         <x-delete-modal />
-        <x-add-modal-periode :tahunAjaranSekarang="$tahunAjaranSekarang" />
+        @if ($canAddPeriod)
+            <x-add-modal-periode :tahunAjaranSekarang="$tahunAjaranSekarang" />
+        @endif
         <x-update-modal-periode />
 
 </x-app-layout>

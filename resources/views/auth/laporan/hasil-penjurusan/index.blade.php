@@ -44,27 +44,22 @@
                     class="w-full py-2 px-4 bg-[#F9FAFB] border border-gray-400 rounded-lg text-sm">
 
 
-                @if (!$results->isEmpty())
-                    <select class="select-primary text-sm" name="periode_id" onchange="this.form.submit()">
-                        @foreach ($periodeList as $periode)
-                            <option value="{{ $periode->id }}"
-                                {{ request('periode_id') == $periode->id ? 'selected' : '' }}>
-                                {{ $periode->nama_periode }}
-                            </option>
-                        @endforeach
-                    </select>
-                    <select class="select-primary text-sm" name="paket_id" onchange="this.form.submit()">
-                        <option value="">semua Paket</option>
-                        @foreach ($periodePaketList as $paket)
-                            <option value="{{ $paket->id }}"
-                                {{ request('paket_id') == $paket->id ? 'selected' : '' }}>
-                                {{ $paket->nama_menu }}
-                            </option>
-                        @endforeach
-                    </select>
-                @else
-                @endif
-
+                <select class="select-primary text-sm" name="periode_id" onchange="this.form.submit()">
+                    @foreach ($periodeList as $periode)
+                        <option value="{{ $periode->id }}"
+                            {{ request('periode_id') == $periode->id ? 'selected' : '' }}>
+                            {{ $periode->nama_periode }}
+                        </option>
+                    @endforeach
+                </select>
+                <select class="select-primary text-sm" name="paket_id" onchange="this.form.submit()">
+                    <option value="">semua Paket</option>
+                    @foreach ($periodePaketList as $paket)
+                        <option value="{{ $paket->id }}" {{ request('paket_id') == $paket->id ? 'selected' : '' }}>
+                            {{ $paket->nama_menu }}
+                        </option>
+                    @endforeach
+                </select>
 
 
             </form>
@@ -90,15 +85,10 @@
                     </thead>
                     <tbody>
                         @forelse ($results as $row)
-                            @php
-                                $periodeName =
-                                    $periodeList->firstWhere('id', $row->paketMenuPilihan?->periode_id)
-                                        ?->nama_periode ?? '-';
-                            @endphp
                             <tr>
                                 <td>{{ $row->siswa?->nisn ?? '-' }}</td>
                                 <td>{{ $row->siswa?->nama_lengkap ?? '-' }}</td>
-                                <td>{{ $periodeName }}</td>
+                                <td>{{ $periodeList->firstWhere('id', $row->periode_pendaftaran_id)?->nama_periode ?? '-' }}</td>
                                 <td>{{ $row->siswa?->kelasAsalRelation?->nama_kelas ?? '-' }}</td>
                                 <td>{{ $row->paketMenuPilihan?->nama_menu ?? '-' }}</td>
                                 <td>{{ $row->skor_penempatan ?? '-' }}</td>
@@ -113,7 +103,11 @@
                                         Data tidak ditemukan
 
                                     </h3>
-                                    @if (request()->anyFilled(['search', 'periode_id', 'paket_id']))
+                                    @if ($periodeList->isEmpty())
+                                        <p class="subTitle text-sm">
+                                            Belum ada periode penjurusan.
+                                        </p>
+                                    @elseif (request()->anyFilled(['search', 'periode_id', 'paket_id']))
                                         <p class="subTitle text-sm">
                                             Tidak ada data untuk filter ini
                                         </p>

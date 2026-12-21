@@ -30,6 +30,7 @@ class PeriodePendaftaran extends Model
         'status_pengumuman',
         'is_active',
         'is_hasil_final',
+        'tiebreaker_rules',
     ];
 
     protected function casts(): array
@@ -43,6 +44,7 @@ class PeriodePendaftaran extends Model
             'tanggal_selesai_pertukaran' => 'datetime',
             'is_active' => 'boolean',
             'is_hasil_final' => 'boolean',
+            'tiebreaker_rules' => 'array',
         ];
     }
 

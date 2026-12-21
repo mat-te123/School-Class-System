@@ -68,7 +68,7 @@
         </div>
 
     </div>
-    <div class="flex flex-row justify-end">
+    <div class="flex flex-row items-center justify-end gap-2">
         <a href="{{ route('paket-menu.show', ['identifier' => $item['id']]) }}"
             class="text-xs leading-4 font-normal cursor-pointer hover:underline">
             Lihat Detail

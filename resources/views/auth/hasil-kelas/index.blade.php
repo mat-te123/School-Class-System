@@ -172,6 +172,7 @@
                     </span>
 
                 </div>
+                <div class="flex flex-row items-center gap-2">
                 @if (!$isFinal)
                     @if (!$results->isEmpty())
                         <button type="button"
@@ -220,6 +221,7 @@
 
                     </div>
                 @endif
+                </div>
             </div>
 
             <form method="GET" action="{{ route('admin.hasil-penjurusan.index') }}"
@@ -305,7 +307,7 @@
                                     @if (!$isFinal)
                                         <td>
                                             <button type="button"
-                                                @click="window.location.href='{{ route('admin.hasil-penjurusan.show-siswa', ['siswaId' => $item->siswa->id]) }}'"
+                                                @click="window.location.href='{{ route('admin.hasil-penjurusan.show-siswa', ['siswaId' => $item->siswa_id, 'periode_id' => $item->periode_pendaftaran_id]) }}'"
                                                 class="p-1 bg-blue-50 hover:bg-blue-300 rounded-lg transition-all duration-100 ease-in-out active:scale-110 active:shadow-lg">
                                                 <img src="{{ asset('Icon/Edit.svg') }}" alt="edit icon">
                                             </button>

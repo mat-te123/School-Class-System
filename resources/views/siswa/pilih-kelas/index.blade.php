@@ -64,8 +64,16 @@
             @error('pilihan')
                 <p role="alert" class="text-sm font-medium text-red-600">{{ $message }}</p>
             @enderror
+            @unless ($isBuka)
+                <p role="status" class="text-sm font-medium text-slate-700">
+                    {{ $periode?->isPengumumanDibuka() ? 'Hasil penjurusan sudah dipublikasikan. Pilihan kelas tidak dapat diubah.' : ($message ?? 'Pendaftaran kelas tidak sedang dibuka.') }}
+                </p>
+            @endunless
+            @php
+                $ruteForm = empty($pendaftaran) ? 'store' : 'update';
+            @endphp
             <form
-                action="{{ empty($pendaftaran) ? route('siswa.pilih-kelas.store') : route('siswa.pilih-kelas.update') }}"
+                action="{{ request()->routeIs('siswa.periode.show') ? route('siswa.periode.'.$ruteForm, ['id' => $periode->id]) : route('siswa.pilih-kelas.'.$ruteForm) }}"
                 method="POST" class="flex flex-col gap-4"
                 data-has-submission="{{ !empty($pendaftaran) ? 'true' : 'false' }}">
                 @csrf
@@ -85,7 +93,8 @@
                                 class="block text-sm font-medium text-gray-700">Pilihan
                                 {{ $i }} <span class="text-red-500"> * </span></label>
                             <div class="flex flex-row gap-2 items-end">
-                                <select id="kelas{{ $i }}" name="pilihan[]" required x-init="selectedChoiceIds['kelas{{ $i }}'] = $el.value"
+                                <select id="kelas{{ $i }}" name="pilihan[]" required @disabled(! $isBuka)
+                                    x-init="selectedChoiceIds['kelas{{ $i }}'] = $el.value"
                                     @change="selectedChoiceIds['kelas{{ $i }}'] = $el.value"
                                     class="select-primary mt-1 block w-full">
                                     <option value="">Pilih Kelas</option>
@@ -105,16 +114,13 @@
                             </div>
 
                         </div>
-
                     </div>
                 @endfor
                 <div class="flex flex-col gap-2">
                     <div class="flex flex-row gap-4 mt-4 justify-end">
                         <a class="negative-primary-button w-fit" href="{{ route('siswa.dashboard') }}">Kembali</a>
-                        @if (empty($pendaftaran))
-                            <button class="primary-button w-fit px-5!" type="submit">Kirim</button>
-                        @else
-                            <button class="primary-button w-fit px-5!" type="submit">Perbarui pilihan</button>
+                        @if ($isBuka)
+                            <button class="primary-button w-fit px-5!" type="submit">{{ empty($pendaftaran) ? 'Kirim' : 'Perbarui pilihan' }}</button>
                         @endif
 
                     </div>

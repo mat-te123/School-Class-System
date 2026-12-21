@@ -7,6 +7,7 @@ use App\Models\MasterMataPelajaran;
 use App\Models\PaketMenuPilihan;
 use App\Models\PendaftaranPilihan;
 use App\Models\PeriodePendaftaran;
+use App\Services\PenjurusanPlacementService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -94,7 +95,7 @@ class PaketMenuPilihanController extends Controller
     /**
      * FR-50: Siswa melihat daftar paket menu aktif periode berjalan.
      */
-    public function indexSiswa(Request $request)
+    public function siswaIndex(Request $request)
     {
         // 1. Verifikasi siswa login
         $siswa = Auth::guard('siswa')->user();
@@ -124,6 +125,13 @@ class PaketMenuPilihanController extends Controller
                 ->get(['id', 'nama_periode', 'tahun_ajaran', 'gelombang', 'tanggal_buka', 'tanggal_tutup', 'status_pengumuman']);
         }
 
+        $validated = $request->validate(['id' => 'nullable|uuid']);
+        if (isset($validated['id'])) {
+            $activePeriods = $activePeriods->where('id', $validated['id'])->values();
+            abort_if($activePeriods->isEmpty(), 404, 'Periode pendaftaran tidak tersedia.');
+        }
+        $periodeId = $activePeriods->first()?->id;
+
         if ($activePeriods->isEmpty()) {
             $activePeriods = collect([[
                 'id' => null,
@@ -137,7 +145,8 @@ class PaketMenuPilihanController extends Controller
         }
 
         // 3. Cari paket menu aktif yang minimal punya 1 kriteria bobot
-        $paketMenus = PaketMenuPilihan::with(['kriteriaBobots.mataPelajaran:id,kode_mapel,nama_mapel'])
+        $paketMenus = $periodeId === null ? collect() : PaketMenuPilihan::with(['kriteriaBobots.mataPelajaran:id,kode_mapel,nama_mapel'])
+            ->where('periode_id', $periodeId)
             ->where('is_active', true)
             ->has('kriteriaBobots')
             ->orderBy('rumpun')
@@ -173,8 +182,8 @@ class PaketMenuPilihanController extends Controller
             return $item;
         });
 
-        $isAlreadyAppyClasses = PendaftaranPilihan::where('siswa_id', $siswa->id)
-            ->whereIn('periode_pendaftaran_id', $activePeriods->pluck('id'))
+        $isAlreadyAppyClasses = $periodeId !== null && PendaftaranPilihan::where('siswa_id', $siswa->id)
+            ->where('periode_pendaftaran_id', $periodeId)
             ->exists();
 
         if ($request->wantsJson() || $request->ajax()) {
@@ -182,7 +191,7 @@ class PaketMenuPilihanController extends Controller
                 'success' => true,
                 'message' => 'Berhasil mengambil daftar paket menu aktif.',
                 'meta' => [
-                    'active_periods' => $activePeriods->map(fn ($p) => [
+                    'active_periods' => $periodeId === null ? [] : $activePeriods->map(fn ($p) => [
                         'id' => $p->id,
                         'nama_periode' => $p->nama_periode,
                         'tahun_ajaran' => $p->tahun_ajaran,
@@ -204,7 +213,7 @@ class PaketMenuPilihanController extends Controller
     /**
      * FR-51: Siswa melihat detail paket menu lengkap (termasuk kriteria bobot & informasi periode).
      */
-    public function showSiswa(Request $request, string $identifier)
+    public function siswaShow(Request $request, string $identifier)
     {
         // 1. Verifikasi siswa login
         $siswa = Auth::guard('siswa')->user();
@@ -292,7 +301,7 @@ class PaketMenuPilihanController extends Controller
      */
     public function show(Request $request, string $identifier)
     {
-        $isAdmin = session('user_role') === 'admin';
+        $isAdmin = Auth::guard('web')->user()?->role === 'admin';
 
         $paketMenu = PaketMenuPilihan::where('id', $identifier)
             ->orWhere('nama_menu', $identifier)
@@ -332,7 +341,91 @@ class PaketMenuPilihanController extends Controller
             ]);
         }
 
-        return view('any.kelas.kelas-detail', compact('paketMenu', 'kriteriaBobotMenu', 'isAdmin', 'mapel', 'bobotByMapel'));
+        $defaultTiebreakerMapelIds = $isAdmin
+            ? $mapel->where('is_tiebreaker_default', true)->pluck('id')->values()->all()
+            : [];
+        $customMapelIds = is_array($paketMenu->tiebreaker_rules) && ! empty($paketMenu->tiebreaker_rules['mapel_ids'])
+            ? array_values($paketMenu->tiebreaker_rules['mapel_ids'])
+            : [];
+        $isCustomTiebreaker = ! empty($customMapelIds);
+        $selectedTiebreakerMapelIds = $isCustomTiebreaker ? $customMapelIds : $defaultTiebreakerMapelIds;
+
+        $tieCase = null;
+        $isHasilFinal = false;
+        if ($isAdmin && $paketMenu->periode_id) {
+            $paketMenu->loadMissing('periode');
+            $isHasilFinal = (bool) ($paketMenu->periode?->is_hasil_final ?? false);
+            $tieCases = app(PenjurusanPlacementService::class)->getTieCases($paketMenu->periode_id);
+            $tieCase = collect($tieCases)->firstWhere('paket_id', $paketMenu->id);
+        }
+
+        return view('any.kelas.kelas-detail', compact(
+            'paketMenu',
+            'kriteriaBobotMenu',
+            'isAdmin',
+            'mapel',
+            'bobotByMapel',
+            'defaultTiebreakerMapelIds',
+            'selectedTiebreakerMapelIds',
+            'isCustomTiebreaker',
+            'tieCase',
+            'isHasilFinal'
+        ));
+    }
+
+    /**
+     * Menyimpan pengaturan mapel nilai prioritas tiebreaker untuk kelas tertentu (Khusus Role Admin).
+     */
+    public function saveTiebreaker(Request $request, string $paket)
+    {
+        $user = Auth::guard('web')->user();
+
+        if (! $user || $user->role !== 'admin') {
+            abort($user ? 403 : 401);
+        }
+
+        $validated = $request->validate([
+            'reset_to_default' => ['nullable', 'boolean'],
+            'mapel_ids' => ['nullable', 'array'],
+            'mapel_ids.*' => ['uuid', 'exists:master_mata_pelajaran,id'],
+        ]);
+
+        $paketMenu = PaketMenuPilihan::with('periode')->findOrFail($paket);
+        if ($paketMenu->periode?->is_hasil_final) {
+            if ($request->wantsJson() || $request->ajax()) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Hasil penjurusan sudah dikunci. Buka kunci terlebih dahulu untuk mengubah tiebreaker.',
+                ], 422);
+            }
+
+            return back()->with('error', 'Hasil penjurusan sudah dikunci. Buka kunci terlebih dahulu untuk mengubah tiebreaker.');
+        }
+
+        $mapelIds = array_values(array_unique($validated['mapel_ids'] ?? []));
+        if ($request->boolean('reset_to_default') || empty($mapelIds)) {
+            $paketMenu->update(['tiebreaker_rules' => null]);
+            $message = 'Pengaturan tiebreaker kelas dikembalikan ke mata pelajaran prioritas default.';
+        } else {
+            $paketMenu->update([
+                'tiebreaker_rules' => ['mapel_ids' => $mapelIds],
+            ]);
+            $message = 'Pengaturan tiebreaker nilai prioritas kelas berhasil disimpan.';
+        }
+
+        if ($paketMenu->periode_id) {
+            app(PenjurusanPlacementService::class)->calculatePlacement($paketMenu->periode_id);
+        }
+
+        if ($request->wantsJson() || $request->ajax()) {
+            return response()->json([
+                'success' => true,
+                'message' => $message,
+                'data' => $paketMenu->fresh(),
+            ]);
+        }
+
+        return back()->with('success', $message);
     }
 
     /**

@@ -24,38 +24,35 @@
 
             <form method="GET" action="{{ route('admin.laporan.minat-siswa') }}"
                 class="flex w-full flex-row items-center gap-3 rounded-lg border border-gray-400 bg-gray-100 p-3">
-                <input type="text" name="search" value="{{ request('search') }}" placeholder="Cari nama atau NISN"
+                <input type="text" name="search" value="{{ request('search') }}"
+                    placeholder="Cari nama atau NISN"
                     class="w-full rounded-lg border border-gray-400 bg-[#F9FAFB] px-4 py-2 text-sm">
 
-                @if (!$results->isEmpty())
-                    <select class="select-primary text-sm" name="periode_id" onchange="this.form.submit()">
-                        @foreach ($periodeList as $periode)
-                            <option value="{{ $periode->id }}" @selected(request('periode_id', $periodeList->first()?->id) == $periode->id)>
-                                {{ $periode->nama_periode }}
-                            </option>
-                        @endforeach
-                    </select>
+                <select class="select-primary text-sm" name="periode_id" onchange="this.form.submit()">
+                    @foreach ($periodeList as $periode)
+                        <option value="{{ $periode->id }}" @selected(request('periode_id', $periodeList->first()?->id) == $periode->id)>
+                            {{ $periode->nama_periode }}
+                        </option>
+                    @endforeach
+                </select>
 
-                    <select class="select-primary text-sm" name="paket_id" onchange="this.form.submit()">
-                        <option value="">Semua paket</option>
-                        @foreach ($periodePaketList as $paket)
-                            <option value="{{ $paket->id }}" @selected(request('paket_id') == $paket->id)>
-                                {{ $paket->nama_menu }}
-                            </option>
-                        @endforeach
-                    </select>
+                <select class="select-primary text-sm" name="paket_id" onchange="this.form.submit()">
+                    <option value="">Semua paket</option>
+                    @foreach ($periodePaketList as $paket)
+                        <option value="{{ $paket->id }}" @selected(request('paket_id') == $paket->id)>
+                            {{ $paket->nama_menu }}
+                        </option>
+                    @endforeach
+                </select>
 
-                    <select class="select-primary text-sm" name="kelas_asal_id" onchange="this.form.submit()">
-                        <option value="">Semua kelas asal</option>
-                        @foreach ($kelasAsalList as $kelas)
-                            <option value="{{ $kelas->id }}" @selected(request('kelas_asal_id') == $kelas->id)>
-                                {{ $kelas->nama_kelas }}
-                            </option>
-                        @endforeach
-                    </select>
-                @endif
-
-
+                <select class="select-primary text-sm" name="kelas_asal_id" onchange="this.form.submit()">
+                    <option value="">Semua kelas asal</option>
+                    @foreach ($kelasAsalList as $kelas)
+                        <option value="{{ $kelas->id }}" @selected(request('kelas_asal_id') == $kelas->id)>
+                            {{ $kelas->nama_kelas }}
+                        </option>
+                    @endforeach
+                </select>
             </form>
 
             <div class="table-container">
@@ -96,7 +93,11 @@
                                             Data tidak ditemukan
 
                                         </h3>
-                                        @if (request()->anyFilled(['search', 'periode_id', 'paket_id', 'kelas_asal_id']))
+                                        @if ($periodeList->isEmpty())
+                                            <p class="subTitle text-sm">
+                                                Belum ada periode penjurusan.
+                                            </p>
+                                        @elseif (request()->anyFilled(['search', 'periode_id', 'paket_id', 'kelas_asal_id']))
                                             <p class="subTitle text-sm">
                                                 Tidak ada data untuk filter ini
                                             </p>

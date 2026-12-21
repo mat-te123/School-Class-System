@@ -368,7 +368,7 @@ class KriteriaBobotMenuControllerTest extends TestCase
             'bobot_persen' => 30,
         ]);
 
-        $response = $this->actingAs($admin, 'web')->put(route('kriteria-bobot.package.save', $paket->id), [
+        $response = $this->actingAs($admin, 'web')->put(route('kriteria-bobot.kelas.save', $paket->id), [
             'bobot' => [
                 $existing->id => '55',
                 $disabled->id => '',

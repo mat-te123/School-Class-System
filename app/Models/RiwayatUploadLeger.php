@@ -17,6 +17,7 @@ class RiwayatUploadLeger extends Model
         'kelas_asal_id',
         'nama_kelas',
         'angkatan',
+        'semester',
         'file_name',
         'file_path',
         'jumlah_siswa',

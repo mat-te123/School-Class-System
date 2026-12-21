@@ -11,7 +11,7 @@
         </div>
 
         <div class="relative flex flex-col gap-4 px-8 py-6">
-            <a href="{{ route('admin.hasil-penjurusan.index', ['periode_id' => $hasil->siswa->pendaftaranPilihan->first()->periode_pendaftaran_id]) }}"
+            <a href="{{ route('admin.hasil-penjurusan.index', ['periode_id' => $hasil->periode_pendaftaran_id]) }}"
                 class="back-button">
                 Kembali
             </a>

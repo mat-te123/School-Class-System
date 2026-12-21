@@ -15,7 +15,7 @@
         </div>
 
         <div class="flex flex-1 flex-col gap-4 px-8 py-6">
-            <a href={{ route('periode-penjurusan.show', ['id' => request('periode_id')]) }} class="primary-button w-fit">
+            <a href="{{ route('periode-penjurusan.show', ['id' => $periodeId]) }}" class="primary-button w-fit">
                 kembali
 
 
@@ -93,7 +93,6 @@
                             Download data
                         </button>
                     @endif
-
                 </div>
             </div>
 
@@ -123,10 +122,10 @@
                             class="rounded-lg border border-gray-300 px-4 py-2 text-sm text-gray-700 hover:bg-gray-50"
                             @click="showDownloadModal = false">Batal</button>
                         <a x-show="downloadFormat === 'pdf'"
-                            href="{{ route('admin.laporan.export.minat-siswa', ['periode_id' => request('periode_id'), 'paket_id' => request('kelas_pilihan'), 'format' => 'pdf']) }}"
+                            href="{{ route('admin.laporan.export.minat-siswa', ['periode_id' => $periodeId, 'paket_id' => request('kelas_pilihan'), 'format' => 'pdf']) }}"
                             class="primary-button" @click="showDownloadModal = false">Download</a>
                         <a x-show="downloadFormat === 'csv'"
-                            href="{{ route('admin.laporan.export.minat-siswa', ['periode_id' => request('periode_id'), 'paket_id' => request('kelas_pilihan'), 'format' => 'csv']) }}"
+                            href="{{ route('admin.laporan.export.minat-siswa', ['periode_id' => $periodeId, 'paket_id' => request('kelas_pilihan'), 'format' => 'csv']) }}"
                             class="primary-button" @click="showDownloadModal = false">Download</a>
                     </div>
                 </div>
@@ -134,8 +133,7 @@
 
             <form method="GET" action="{{ route('admin.pemantauan-minat.index') }}"
                 class="flex flex-row  p-3 justify-between bg-gray-200 border border-gray-300 rounded-lg w-full gap-2">
-                <input type="hidden" name="periode_id" value="{{ request()->input('periode_id') }}">
-
+                <input type="hidden" name="periode_id" value="{{ $periodeId }}">
                 <button type="submit" id="status-default" name="status" value="{{ $status }}" class="hidden"
                     tabindex="-1" aria-hidden="true"></button>
 
@@ -340,7 +338,7 @@
                     </button>
                     <form method="POST" action={{ route('admin.hasil-penjurusan.process') }}>
                         @csrf
-                        <input type="hidden" name="periode_id" value="{{ request('periode_id') }}">
+                        <input type="hidden" name="periode_id" value="{{ $periodeId }}">
                         <button type="submit"
                             class="text-sm px-4 py-2 text-white bg-blue-600 rounded-md hover:bg-blue-700">
                             Proses Data

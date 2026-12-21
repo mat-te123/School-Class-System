@@ -39,6 +39,7 @@ class PaketMenuPilihan extends Model
         'kuota_kapasitas',
         'kuota_terisi',
         'is_active',
+        'tiebreaker_rules',
     ];
 
     /**
@@ -52,6 +53,7 @@ class PaketMenuPilihan extends Model
             'kuota_kapasitas' => 'integer',
             'kuota_terisi' => 'integer',
             'is_active' => 'boolean',
+            'tiebreaker_rules' => 'array',
         ];
     }
 
