@@ -10,6 +10,7 @@ use Exception;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 use Illuminate\View\View;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
@@ -39,6 +40,7 @@ class LegerImportController extends Controller
                     'message' => 'Akses ditolak. Hanya admin yang dapat mengunggah file Leger Excel.',
                 ], 403);
             }
+
             return redirect()->back()->with('error', 'Akses ditolak. Hanya admin yang dapat mengunggah file Leger Excel.');
         }
 
@@ -63,6 +65,7 @@ class LegerImportController extends Controller
                     ],
                 ], 422);
             }
+
             return redirect()->back()->with('error', 'File XLSX Leger wajib diunggah.');
         }
 
@@ -78,6 +81,7 @@ class LegerImportController extends Controller
                     ],
                 ], 422);
             }
+
             return redirect()->back()->with('error', 'Format file harus berupa .xlsx atau .xls.');
         }
 
@@ -93,6 +97,7 @@ class LegerImportController extends Controller
                     ],
                 ], 422);
             }
+
             return redirect()->back()->with('error', 'Ukuran file maksimal 5 MB.');
         }
 
@@ -125,6 +130,7 @@ class LegerImportController extends Controller
                     'errors' => $validationErrors,
                 ], 422);
             }
+
             return redirect()->back()->with('error', reset($validationErrors)[0]);
         }
 
@@ -149,6 +155,7 @@ class LegerImportController extends Controller
                     'message' => "File Leger untuk Kelas '{$kelasNama}' Angkatan '{$angkatan}' sudah pernah diunggah ({$duplicate->file_name}). Satu kelas dan angkatan hanya diizinkan 1 file Excel.",
                 ], 409);
             }
+
             return redirect()->back()->with('error', "File Leger untuk Kelas '{$kelasNama}' Angkatan '{$angkatan}' sudah pernah diunggah. Satu kelas dan angkatan hanya diizinkan 1 file Excel.");
         }
 
@@ -278,7 +285,7 @@ class LegerImportController extends Controller
             ]);
         }
 
-        return view('leger.history', compact('history'));
+        return view('auth.leger-page.index', compact('history'));
     }
 
     /**

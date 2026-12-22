@@ -15,6 +15,11 @@
             Otomatis
         </span>
     </div>
+
+    {{-- ======================================================================= --}}
+    {{-- #region FORM A: INPUT MANUAL                                            --}}
+    {{-- ======================================================================= --}}
+
     <form :action="addUrl" method="POST" class="flex flex-col gap-3" x-show="showmanual" x-cloak>
         @csrf
         @method('POST')
@@ -90,6 +95,10 @@
         </div>
 
     </form>
+
+    {{-- ======================================================================= --}}
+    {{-- #region FORM B: OTOMATIS                                                --}}
+    {{-- ======================================================================= --}}
 
     <form :action="addExcelUrl" method="POST" enctype="multipart/form-data" class="flex flex-col gap-3"
         x-show="showotomatis" x-cloak>
@@ -171,7 +180,9 @@
         <label class="flex items-start gap-2 text-xs text-gray-700 cursor-pointer select-none">
             <input type="checkbox" name="append_new_subjects" value="1" class="mt-0.5 rounded border-gray-400">
             <span>
-                <span class="font-semibold">Tambah Mata Pelajaran Baru Saja</span> — centang jika kelas &amp; tahun ajaran ini sudah pernah diunggah, agar hanya mata pelajaran baru yang ditambahkan tanpa menimpa nilai lama.
+                <span class="font-semibold">Tambah Mata Pelajaran Baru Saja</span> — centang jika kelas &amp; tahun
+                ajaran ini sudah pernah diunggah, agar hanya mata pelajaran baru yang ditambahkan tanpa menimpa nilai
+                lama.
             </span>
         </label>
 
