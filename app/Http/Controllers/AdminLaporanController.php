@@ -429,7 +429,8 @@ class AdminLaporanController extends Controller
 
         return response($html, 200, [
             'Content-Type' => 'text/html; charset=UTF-8',
-        ]);    }
+        ]);
+    }
 
     /**
      * Pemantauan minat: siswa yang sudah/belum mengisi pilihan kelas.
@@ -474,7 +475,7 @@ class AdminLaporanController extends Controller
             ->tap($cari)
             ->whereHas('pendaftaranPilihan', function ($q) use ($periodeId, $kelas) {
                 $q->where('periode_pendaftaran_id', $periodeId)
-                ->when($kelas, fn ($q, $k) => $q->whereHas('detailPendaftaran', fn ($q) => $q->where('paket_menu_pilihan_id', $k)));
+                    ->when($kelas, fn ($q, $k) => $q->whereHas('detailPendaftaran', fn ($q) => $q->where('paket_menu_pilihan_id', $k)));
             })
             ->with(['pendaftaranPilihan' => function ($q) use ($periodeId) {
                 $q->where('periode_pendaftaran_id', $periodeId)

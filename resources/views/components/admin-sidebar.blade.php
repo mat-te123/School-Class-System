@@ -31,6 +31,11 @@
                 ],
             ];
             $items = [
+                'Dashboard' => [
+                    'route' => route('admin-dashboard'),
+                    'icon' => asset('Icon/Home.svg'),
+                    'text' => 'Dashboard',
+                ],
                 'Siswa' => [
                     'route' => route('admin-siswa.index'),
                     'icon' => asset('Icon/siswa.svg'),

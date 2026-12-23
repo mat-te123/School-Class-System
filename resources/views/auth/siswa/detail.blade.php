@@ -102,5 +102,7 @@
         <x-delete-modal />
         <x-update-modal-siswa :kelas-asal="$kelasAsal" />
         <x-update-modal-nilai-siswa />
+
+
     </div>
 </x-app-layout>

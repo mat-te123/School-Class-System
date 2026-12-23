@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\AdminDashboardController;
 use App\Http\Controllers\AdminLaporanController;
 use App\Http\Controllers\Controller;
 use App\Http\Controllers\HasilPenjurusanController;
@@ -164,6 +165,8 @@ Route::middleware(['auth.any'])->group(function () {
 */
 Route::middleware(['auth:web'])->group(function () {
     Route::get('/me', [UserAuthController::class, 'me'])->name('user.me');
+
+    Route::get('/admin/dashboard', [AdminDashboardController::class, 'index'])->name('admin-dashboard');
 
     // Leger & nilai siswa
     Route::post('/leger/import', [LegerImportController::class, 'store'])->name('leger.import');

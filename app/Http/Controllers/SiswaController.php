@@ -41,7 +41,6 @@ class SiswaController extends Controller
 
         $isperiodeAktif = $periodeAktif !== null;
 
-
         $isPertukaranAvailable = $periodeAktif && $periodeAktif->tanggal_mulai_pertukaran != null && $periodeAktif->tanggal_selesai_pertukaran != null;
         $isFinalAndPublished = $periodeAktif && $periodeAktif->status_pengumuman == 'AKTIF' && $periodeAktif->is_hasil_final;
         $pertukaranDate = $isPertukaranAvailable && $isFinalAndPublished && $now->between($periodeAktif->tanggal_mulai_pertukaran, $periodeAktif->tanggal_selesai_pertukaran)
@@ -100,6 +99,7 @@ class SiswaController extends Controller
 
         return view('siswa.siswa.index', compact('siswa', 'isSiswaLoggedIn'));
     }
+
     /**
      * Halaman kelola siswa untuk admin, dengan redirect berbasis guard.
      * Siswa diarahkan ke dashboard miliknya; guest ke form login.

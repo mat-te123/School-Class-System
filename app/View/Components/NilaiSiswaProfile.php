@@ -3,29 +3,52 @@
 namespace App\View\Components;
 
 use App\Models\DetailNilaiSiswa;
+use App\Models\NilaiLegerSiswa;
 use Closure;
 use Illuminate\Contracts\View\View;
+use Illuminate\Support\Collection;
 use Illuminate\View\Component;
 
 class NilaiSiswaProfile extends Component
 {
-    public $nilaiData;
+    public Collection $nilaiData_ganjil;
 
-    public $rata_rata;
+    public Collection $nilaiData_genap;
+
+    public ?float $rata_rata_ganjil;
+
+    public ?float $rata_rata_genap;
 
     /**
      * Create a new component instance.
      */
     public function __construct(public string $siswaId)
     {
-        $this->nilaiData = DetailNilaiSiswa::from('detail_nilai_siswa as dns')
-            ->select('dns.*')
-            ->join('nilai_leger_siswa as nls', 'dns.nilai_leger_siswa_id', '=', 'nls.id')
-            ->where('nls.siswa_id', $this->siswaId)
-            ->with('mataPelajaran:id,kode_mapel,nama_mapel') // Opsional: eager load nama mapel
-            ->get();
+        // 1. Ambil header leger Ganjil & Genap (id & rata_keseluruhan saja)
+        $leger = NilaiLegerSiswa::where('siswa_id', $siswaId)
+            ->select('id', 'semester', 'rata_keseluruhan')
+            ->get()
+            ->keyBy('semester');
 
-        $this->rata_rata = round($this->nilaiData->avg('nilai_angka') ?? 0, 2);
+        $ganjilLeger = $leger->get('Ganjil');
+        $genapLeger = $leger->get('Genap');
+
+        // 2. Ambil semua detail nilai per mapel dalam 1 query, lalu kelompokkan per leger_id
+        $detailsByLeger = DetailNilaiSiswa::with('mataPelajaran:id,kode_mapel,nama_mapel')
+            ->whereIn('nilai_leger_siswa_id', $leger->pluck('id'))
+            ->get()
+            ->groupBy('nilai_leger_siswa_id');
+
+        $this->nilaiData_ganjil = $ganjilLeger
+            ? $detailsByLeger->get($ganjilLeger->id, collect())
+            : collect();
+
+        $this->nilaiData_genap = $genapLeger
+            ? $detailsByLeger->get($genapLeger->id, collect())
+            : collect();
+
+        $this->rata_rata_ganjil = $ganjilLeger?->rata_keseluruhan;
+        $this->rata_rata_genap = $genapLeger?->rata_keseluruhan;
     }
 
     /**
