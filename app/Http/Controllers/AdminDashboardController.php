@@ -31,15 +31,12 @@ class AdminDashboardController extends Controller
                     return $query->latest();
                 })->first();
 
-        $DaftarPeriode = PeriodePendaftaran::latest()->get();
-
         return view('auth.dashboard', compact(
             'TotalSiswa',
             'TotalPeriode',
             'TotalKelas',
             'TotalMataPelajaran',
             'Periode',
-            'DaftarPeriode'
         ));
     }
 }
