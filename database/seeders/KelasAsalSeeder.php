@@ -23,16 +23,26 @@ class KelasAsalSeeder extends Seeder
             ['nama_kelas' => 'X G'],
         ];
 
+        $now = now();
         foreach ($kelases as $k) {
-            DB::table('kelas_asal')->updateOrInsert(
-                ['nama_kelas' => $k['nama_kelas']],
-                [
+            $existing = DB::table('kelas_asal')->where('nama_kelas', $k['nama_kelas'])->first();
+
+            if ($existing) {
+                DB::table('kelas_asal')
+                    ->where('id', $existing->id)
+                    ->update([
+                        'tingkat' => 'X',
+                        'updated_at' => $now,
+                    ]);
+            } else {
+                DB::table('kelas_asal')->insert([
                     'id' => (string) Str::uuid(),
+                    'nama_kelas' => $k['nama_kelas'],
                     'tingkat' => 'X',
-                    'created_at' => now(),
-                    'updated_at' => now(),
-                ]
-            );
+                    'created_at' => $now,
+                    'updated_at' => $now,
+                ]);
+            }
         }
     }
 }

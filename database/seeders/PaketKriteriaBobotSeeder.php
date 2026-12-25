@@ -38,16 +38,23 @@ class PaketKriteriaBobotSeeder extends Seeder
                     throw new RuntimeException("Mata pelajaran {$subjectCode} tidak ditemukan.");
                 }
 
-                DB::table('kriteria_bobot_menu')->updateOrInsert(
-                    [
+                $existing = DB::table('kriteria_bobot_menu')
+                    ->where('paket_menu_pilihan_id', $packageId)
+                    ->where('master_mata_pelajaran_id', $subjectId)
+                    ->first();
+
+                if ($existing) {
+                    DB::table('kriteria_bobot_menu')
+                        ->where('id', $existing->id)
+                        ->update(['bobot_persen' => $weight]);
+                } else {
+                    DB::table('kriteria_bobot_menu')->insert([
+                        'id' => (string) Str::uuid(),
                         'paket_menu_pilihan_id' => $packageId,
                         'master_mata_pelajaran_id' => $subjectId,
-                    ],
-                    [
-                        'id' => (string) Str::uuid(),
                         'bobot_persen' => $weight,
-                    ]
-                );
+                    ]);
+                }
             }
         }
     }

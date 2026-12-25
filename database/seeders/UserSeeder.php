@@ -17,34 +17,47 @@ class UserSeeder extends Seeder
         $adminRole = DB::table('roles')->where('name', 'admin')->first();
         $guruRole = DB::table('roles')->where('name', 'guru_bk')->first();
 
-        // 1. Seed Admin
-        $adminId = (string) Str::uuid();
-        DB::table('users')->updateOrInsert(
-            ['username' => 'admin'],
+        $users = [
             [
-                'id' => $adminId,
+                'username' => 'admin',
                 'role_id' => $adminRole?->id,
-                'password' => Hash::make('password'),
                 'role' => 'admin',
-                'is_active' => true,
-                'created_at' => now(),
-                'updated_at' => now(),
-            ]
-        );
-
-        // 2. Seed Guru BK
-        $guruId = (string) Str::uuid();
-        DB::table('users')->updateOrInsert(
-            ['username' => 'guru_bk'],
+            ],
             [
-                'id' => $guruId,
+                'username' => 'guru_bk',
                 'role_id' => $guruRole?->id,
-                'password' => Hash::make('password'),
                 'role' => 'guru_bk',
-                'is_active' => true,
-                'created_at' => now(),
-                'updated_at' => now(),
-            ]
-        );
+            ],
+        ];
+
+        $now = now();
+        $hashedPassword = Hash::make('password');
+
+        foreach ($users as $user) {
+            $existing = DB::table('users')->where('username', $user['username'])->first();
+
+            if ($existing) {
+                DB::table('users')
+                    ->where('id', $existing->id)
+                    ->update([
+                        'role_id' => $user['role_id'],
+                        'password' => $hashedPassword,
+                        'role' => $user['role'],
+                        'is_active' => true,
+                        'updated_at' => $now,
+                    ]);
+            } else {
+                DB::table('users')->insert([
+                    'id' => (string) Str::uuid(),
+                    'username' => $user['username'],
+                    'role_id' => $user['role_id'],
+                    'password' => $hashedPassword,
+                    'role' => $user['role'],
+                    'is_active' => true,
+                    'created_at' => $now,
+                    'updated_at' => $now,
+                ]);
+            }
+        }
     }
 }

@@ -14,12 +14,33 @@ use Illuminate\Support\Str;
 
 class PenjurusanPlacementService
 {
+    private PelimpahanKompetensiService $pelimpahanService;
+
+    public function __construct(?PelimpahanKompetensiService $pelimpahanService = null)
+    {
+        $this->pelimpahanService = $pelimpahanService ?? new PelimpahanKompetensiService;
+    }
+
     /**
      * Calculate placement for all students in the given period.
      * Returns array with placement statistics.
+     *
+     * @param  array{
+     *   aktifkan_pelimpahan?: bool,
+     *   batas_minimum_skor?: float|null,
+     *   pertahankan_manual?: bool,
+     *   simulasi?: bool
+     * }  $options
      */
-    public function calculatePlacement(string $periodeId): array
+    public function calculatePlacement(string $periodeId, array $options = []): array
     {
+        $aktifkanPelimpahan = (bool) ($options['aktifkan_pelimpahan'] ?? true);
+        $batasMinimumSkor = isset($options['batas_minimum_skor']) && $options['batas_minimum_skor'] !== null
+            ? (float) $options['batas_minimum_skor']
+            : null;
+        $pertahankanManual = (bool) ($options['pertahankan_manual'] ?? true);
+        $simulasi = (bool) ($options['simulasi'] ?? false);
+
         $periode = PeriodePendaftaran::findOrFail($periodeId);
 
         // Process every submitted registration; admin approval is not part of placement eligibility.
@@ -31,7 +52,15 @@ class PenjurusanPlacementService
             return [
                 'success' => true,
                 'message' => 'Tidak ada pendaftaran untuk diproses.',
+                'simulasi' => $simulasi,
                 'processed' => 0,
+                'placed' => 0,
+                'placed_reguler' => 0,
+                'placed_pelimpahan' => 0,
+                'perlu_verifikasi' => 0,
+                'kuota_penuh' => 0,
+                'preserved_manual' => 0,
+                'unplaced' => 0,
             ];
         }
 
@@ -39,15 +68,21 @@ class PenjurusanPlacementService
         $siswaIds = $pendaftaranList->pluck('siswa_id')->unique();
         $nilaiLeger = $this->resolveAveragedLegers($siswaIds, $periode->tahun_ajaran);
 
-        // Get all kriteria bobot for all paket menu
-        $paketIds = $pendaftaranList->flatMap(fn ($p) => $p->detailPendaftaran->pluck('paket_menu_pilihan_id'))->unique();
+        // Ambil seluruh paket aktif periode ini + paket yang pernah dipilih siswa
+        $activePakets = PaketMenuPilihan::where('periode_id', $periodeId)
+            ->where('is_active', true)
+            ->orderBy('nama_menu')
+            ->get();
+
+        $chosenPaketIds = $pendaftaranList->flatMap(fn ($p) => $p->detailPendaftaran->pluck('paket_menu_pilihan_id'))->unique();
+        $allPaketIds = $activePakets->pluck('id')->merge($chosenPaketIds)->unique();
+
+        $paketModels = PaketMenuPilihan::whereIn('id', $allPaketIds)->get();
         $kriteriaBobot = KriteriaBobotMenu::with('mataPelajaran')
-            ->whereIn('paket_menu_pilihan_id', $paketIds)
+            ->whereIn('paket_menu_pilihan_id', $allPaketIds)
             ->get()
             ->groupBy('paket_menu_pilihan_id');
 
-        // Track kuota per paket (inisialisasi terisi = 0 untuk penempatan periode ini)
-        $paketModels = PaketMenuPilihan::whereIn('id', $paketIds)->get();
         $paketNames = $paketModels->pluck('nama_menu', 'id')->toArray();
         $kuota = $paketModels->mapWithKeys(fn ($p) => [
             $p->id => [
@@ -56,6 +91,30 @@ class PenjurusanPlacementService
             ],
         ])
             ->all();
+
+        $resultsBySiswa = [];
+        $placedStudents = [];
+        $preservedManualSiswaIds = [];
+        $rankPerPaket = [];
+
+        if ($pertahankanManual) {
+            $manualOverrides = HasilSeleksi::where('periode_pendaftaran_id', $periodeId)
+                ->where('is_manual_override', true)
+                ->get();
+
+            foreach ($manualOverrides as $manual) {
+                $placedStudents[$manual->siswa_id] = true;
+                $preservedManualSiswaIds[$manual->siswa_id] = true;
+                if ($manual->paket_menu_pilihan_id && isset($kuota[$manual->paket_menu_pilihan_id])) {
+                    $kuota[$manual->paket_menu_pilihan_id]['terisi']++;
+                    $rankPerPaket[$manual->paket_menu_pilihan_id] = max(
+                        $rankPerPaket[$manual->paket_menu_pilihan_id] ?? 0,
+                        (int) ($manual->rank_pada_pilihan ?? 0),
+                        $kuota[$manual->paket_menu_pilihan_id]['terisi']
+                    );
+                }
+            }
+        }
 
         $studentLogs = [];
 
@@ -70,6 +129,10 @@ class PenjurusanPlacementService
 
         foreach ($pendaftaranList as $pendaftaran) {
             $siswaId = $pendaftaran->siswa_id;
+            if (isset($preservedManualSiswaIds[$siswaId])) {
+                continue;
+            }
+
             $leger = $nilaiLeger->get($siswaId);
 
             $nilaiJson = $leger->nilai_json ?? [];
@@ -98,9 +161,6 @@ class PenjurusanPlacementService
         }
 
         // Place students in tiered rounds (Pilihan 1 -> Pilihan 2 -> Pilihan 3)
-        $resultsBySiswa = [];
-        $placedStudents = [];
-        $rankPerPaket = [];
 
         for ($round = 1; $round <= $maxRound; $round++) {
             if (empty($choicesByRound[$round])) {
@@ -204,57 +264,130 @@ class PenjurusanPlacementService
             }
         }
 
-        // Handle unplaced students (Kuota Penuh or Pelimpahan Kompetensi)
-        foreach ($pendaftaranList as $pendaftaran) {
-            $siswaId = $pendaftaran->siswa_id;
-            if (! isset($placedStudents[$siswaId])) {
-                $leger = $nilaiLeger->get($siswaId);
-                $firstChoice = $pendaftaran->detailPendaftaran->first();
-                $studentLogs[$siswaId][] = 'Siswa tidak berhasil lolos di semua pilihan prioritas. Status: TERLEMPAR / KUOTA PENUH.';
+        $placedRegulerCount = count($resultsBySiswa);
+        $placedPelimpahanCount = 0;
+        $perluVerifikasiCount = 0;
+        $kuotaPenuhCount = 0;
 
-                if ($firstChoice) {
-                    $resultsBySiswa[$siswaId] = [
-                        'siswa_id' => $siswaId,
-                        'paket_menu_pilihan_id' => null,
-                        'pilihan_ke_diterima' => null,
-                        'rank_pada_pilihan' => null,
-                        'skor_penempatan' => $this->calculateScore($leger, $kriteriaBobot->get($firstChoice->paket_menu_pilihan_id, collect())),
-                        'rata_6_mapel' => $leger?->rata_6_mapel ?? 0,
-                        'mekanisme' => 'Kuota Penuh',
-                        'is_tie_case' => false,
-                        'tiebreaker_reason' => null,
-                        'riwayat_proses' => json_encode($studentLogs[$siswaId] ?? []),
-                    ];
+        // Handle unplaced students (Pelimpahan Kompetensi, Perlu Verifikasi, or Kuota Penuh)
+        $unplacedPendaftaran = $pendaftaranList
+            ->filter(fn ($p) => ! isset($placedStudents[$p->siswa_id]))
+            ->values();
+
+        if ($unplacedPendaftaran->isNotEmpty()) {
+            if ($aktifkanPelimpahan && $activePakets->isNotEmpty()) {
+                $pelimpahan = $this->pelimpahanService->distribute(
+                    $unplacedPendaftaran,
+                    $nilaiLeger,
+                    $activePakets,
+                    $kriteriaBobot,
+                    $kuota,
+                    $rankPerPaket,
+                    $studentLogs,
+                    $paketTiebreakerMapels,
+                    $defaultTiebreakerMapels,
+                    $this,
+                    ['batas_minimum_skor' => $batasMinimumSkor]
+                );
+
+                foreach ($pelimpahan['results'] as $siswaId => $res) {
+                    $resultsBySiswa[$siswaId] = $res;
+                    if ($res['paket_menu_pilihan_id'] !== null) {
+                        $placedStudents[$siswaId] = true;
+                    }
+                }
+
+                $kuota = $pelimpahan['kuota'];
+                $rankPerPaket = $pelimpahan['rank_per_paket'];
+                $placedPelimpahanCount = $pelimpahan['stats']['pelimpahan'];
+                $perluVerifikasiCount = $pelimpahan['stats']['perlu_verifikasi'];
+                $kuotaPenuhCount = $pelimpahan['stats']['kuota_penuh'];
+            } else {
+                foreach ($unplacedPendaftaran as $pendaftaran) {
+                    $siswaId = $pendaftaran->siswa_id;
+                    $leger = $nilaiLeger->get($siswaId);
+                    $firstChoice = $pendaftaran->detailPendaftaran->first();
+                    $hasLeger = $leger !== null && is_array($leger->nilai_json) && ! empty($leger->nilai_json);
+                    $mekanisme = $hasLeger ? 'Kuota Penuh' : 'Perlu Verifikasi';
+
+                    if ($mekanisme === 'Perlu Verifikasi') {
+                        $perluVerifikasiCount++;
+                        $studentLogs[$siswaId][] = 'Data nilai leger siswa tidak tersedia atau kosong. Status: PERLU VERIFIKASI.';
+                    } else {
+                        $kuotaPenuhCount++;
+                        $studentLogs[$siswaId][] = 'Siswa tidak berhasil lolos di semua pilihan prioritas. Status: TERLEMPAR / KUOTA PENUH.';
+                    }
+
+                    if ($firstChoice) {
+                        $resultsBySiswa[$siswaId] = [
+                            'siswa_id' => $siswaId,
+                            'paket_menu_pilihan_id' => null,
+                            'pilihan_ke_diterima' => null,
+                            'rank_pada_pilihan' => null,
+                            'skor_penempatan' => $hasLeger
+                                ? $this->calculateScore($leger, $kriteriaBobot->get($firstChoice->paket_menu_pilihan_id, collect()))
+                                : 0,
+                            'rata_6_mapel' => $leger?->rata_6_mapel ?? 0,
+                            'mekanisme' => $mekanisme,
+                            'is_tie_case' => false,
+                            'tiebreaker_reason' => null,
+                            'riwayat_proses' => json_encode($studentLogs[$siswaId] ?? []),
+                        ];
+                    }
                 }
             }
         }
 
         $results = array_values($resultsBySiswa);
 
-        // Save to database
-        $now = now();
-        DB::transaction(function () use ($results, $now, $periodeId) {
-            HasilSeleksi::where('periode_pendaftaran_id', $periodeId)->delete();
+        // Save to database unless running simulation/preview mode
+        if (! $simulasi) {
+            $now = now();
+            DB::transaction(function () use ($results, $now, $periodeId, $pertahankanManual) {
+                $deleteQuery = HasilSeleksi::where('periode_pendaftaran_id', $periodeId);
+                if ($pertahankanManual) {
+                    $deleteQuery->where('is_manual_override', false);
+                }
+                $deleteQuery->delete();
 
-            // Insert new results
-            foreach ($results as $result) {
-                HasilSeleksi::create([
-                    'id' => (string) Str::uuid(),
-                    'periode_pendaftaran_id' => $periodeId,
-                    ...$result,
-                    'tanggal_diproses' => $now,
-                    'is_manual_override' => false,
-                ]);
-            }
-        });
+                // Insert new results
+                foreach ($results as $result) {
+                    HasilSeleksi::create([
+                        'id' => (string) Str::uuid(),
+                        'periode_pendaftaran_id' => $periodeId,
+                        ...$result,
+                        'tanggal_diproses' => $now,
+                        'is_manual_override' => false,
+                    ]);
+                }
+            });
+        }
 
-        return [
+        $preservedManualCount = count($preservedManualSiswaIds);
+        $totalPlaced = $placedRegulerCount + $placedPelimpahanCount + $preservedManualCount;
+        $totalUnplaced = $perluVerifikasiCount + $kuotaPenuhCount;
+
+        $response = [
             'success' => true,
-            'message' => 'Proses penempatan berhasil dijalankan.',
-            'processed' => count($results),
-            'placed' => count($placedStudents),
-            'unplaced' => count($results) - count($placedStudents),
+            'message' => $simulasi
+                ? 'Simulasi penempatan berhasil dijalankan.'
+                : 'Proses penempatan berhasil dijalankan.',
+            'simulasi' => $simulasi,
+            'processed' => count($results) + $preservedManualCount,
+            'placed' => $totalPlaced,
+            'placed_reguler' => $placedRegulerCount,
+            'placed_pelimpahan' => $placedPelimpahanCount,
+            'perlu_verifikasi' => $perluVerifikasiCount,
+            'kuota_penuh' => $kuotaPenuhCount,
+            'preserved_manual' => $preservedManualCount,
+            'unplaced' => $totalUnplaced,
         ];
+
+        if ($simulasi) {
+            $response['preview'] = $results;
+        }
+
+        return $response;
     }
 
     /**
@@ -319,7 +452,7 @@ class PenjurusanPlacementService
     /**
      * Calculate placement score based on kriteria bobot.
      */
-    private function calculateScore(?NilaiLegerSiswa $leger, $kriteriaBobot): float
+    public function calculateScore(?NilaiLegerSiswa $leger, $kriteriaBobot): float
     {
         if (! $leger || $kriteriaBobot->isEmpty()) {
             return 0;
@@ -370,7 +503,7 @@ class PenjurusanPlacementService
     /**
      * Menghitung total nilai prioritas tiebreaker siswa berdasarkan daftar mapel prioritas.
      */
-    private function calculatePriorityScore(array $nilaiJson, array $mapelNames): float
+    public function calculatePriorityScore(array $nilaiJson, array $mapelNames): float
     {
         $score = 0.0;
         foreach ($mapelNames as $mapel) {
@@ -383,7 +516,7 @@ class PenjurusanPlacementService
     /**
      * Membandingkan dua kandidat berdasarkan skor penempatan lalu nilai prioritas tiebreaker.
      */
-    private function compareCandidates(array $a, array $b): int
+    public function compareCandidates(array $a, array $b): int
     {
         if ($a['skor_penempatan'] !== $b['skor_penempatan']) {
             return $b['skor_penempatan'] <=> $a['skor_penempatan'];
@@ -407,7 +540,7 @@ class PenjurusanPlacementService
     /**
      * Menghasilkan penjelasan singkat kriteria yang memecah nilai sama.
      */
-    private function describeTieResolution(array $winner, array $loser, bool $isWinner): string
+    public function describeTieResolution(array $winner, array $loser, bool $isWinner): string
     {
         if ($winner['tiebreaker_score'] !== $loser['tiebreaker_score']) {
             return ($isWinner ? 'Unggul' : 'Kalah')." pada nilai prioritas ({$winner['tiebreaker_score']} vs {$loser['tiebreaker_score']})";

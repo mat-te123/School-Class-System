@@ -32,9 +32,20 @@ class HasilPenjurusanController extends Controller
 
         $validated = $request->validate([
             'periode_id' => 'required|uuid|exists:periode_pendaftaran,id',
+            'aktifkan_pelimpahan' => 'nullable|boolean',
+            'batas_minimum_skor' => 'nullable|numeric|min:0|max:100',
+            'pertahankan_manual' => 'nullable|boolean',
+            'simulasi' => 'nullable|boolean',
         ]);
 
-        $result = $this->placementService->calculatePlacement($validated['periode_id']);
+        $options = [
+            'aktifkan_pelimpahan' => $request->has('aktifkan_pelimpahan') ? $request->boolean('aktifkan_pelimpahan') : true,
+            'batas_minimum_skor' => $validated['batas_minimum_skor'] ?? null,
+            'pertahankan_manual' => $request->has('pertahankan_manual') ? $request->boolean('pertahankan_manual') : true,
+            'simulasi' => $request->boolean('simulasi'),
+        ];
+
+        $result = $this->placementService->calculatePlacement($validated['periode_id'], $options);
 
         return $this->handleWriteResponse($request, $result);
     }
@@ -51,6 +62,7 @@ class HasilPenjurusanController extends Controller
             'search' => 'nullable|string|max:50',
             'per_page' => 'nullable|integer|min:1|max:100',
             'paket_menu_pilihan_id' => 'nullable|uuid|exists:paket_menu_pilihan,id',
+            'mekanisme' => 'nullable|in:Pilihan 1,Pilihan 2,Pilihan 3,Pelimpahan Kompetensi,Kuota Penuh,Perlu Verifikasi',
         ]);
 
         $periodeId = $validated['periode_id'] ?? null;
@@ -71,6 +83,10 @@ class HasilPenjurusanController extends Controller
             $query->where('paket_menu_pilihan_id', $validated['paket_menu_pilihan_id']);
         }
 
+        if (! empty($validated['mekanisme'])) {
+            $query->where('mekanisme', $validated['mekanisme']);
+        }
+
         if (! empty($validated['search'])) {
             $search = mb_strtolower(trim($validated['search']));
             $query->whereHas('siswa', function ($q) use ($search) {
@@ -80,7 +96,11 @@ class HasilPenjurusanController extends Controller
         }
 
         $totalSiswa = (clone $query)->count();
-        $totalKelas = (clone $query)->distinct('paket_menu_pilihan_id')->count('paket_menu_pilihan_id');
+        $totalKelas = (clone $query)->whereNotNull('paket_menu_pilihan_id')->distinct('paket_menu_pilihan_id')->count('paket_menu_pilihan_id');
+        $mekanismeCounts = HasilSeleksi::where('periode_pendaftaran_id', $periodeId)
+            ->select('mekanisme', DB::raw('count(*) as total'))
+            ->groupBy('mekanisme')
+            ->pluck('total', 'mekanisme');
 
         $detailKelas = (clone $query)
             ->without(['siswa', 'pengubah'])
@@ -101,6 +121,10 @@ class HasilPenjurusanController extends Controller
         $summary = [
             'total_siswa' => $totalSiswa,
             'total_kelas' => $totalKelas,
+            'reguler_count' => (int) (($mekanismeCounts['Pilihan 1'] ?? 0) + ($mekanismeCounts['Pilihan 2'] ?? 0) + ($mekanismeCounts['Pilihan 3'] ?? 0)),
+            'pelimpahan_count' => (int) ($mekanismeCounts['Pelimpahan Kompetensi'] ?? 0),
+            'perlu_verifikasi_count' => (int) ($mekanismeCounts['Perlu Verifikasi'] ?? 0),
+            'kuota_penuh_count' => (int) ($mekanismeCounts['Kuota Penuh'] ?? 0),
             'detail_kelas' => $detailKelas,
         ];
 

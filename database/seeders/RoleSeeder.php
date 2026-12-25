@@ -27,16 +27,27 @@ class RoleSeeder extends Seeder
         ];
 
         foreach ($roles as $role) {
-            DB::table('roles')->updateOrInsert(
-                ['name' => $role['name']],
-                [
+            $existing = DB::table('roles')->where('name', $role['name'])->first();
+            $now = now();
+
+            if ($existing) {
+                DB::table('roles')
+                    ->where('id', $existing->id)
+                    ->update([
+                        'label' => $role['label'],
+                        'description' => $role['description'],
+                        'updated_at' => $now,
+                    ]);
+            } else {
+                DB::table('roles')->insert([
                     'id' => (string) Str::uuid(),
+                    'name' => $role['name'],
                     'label' => $role['label'],
                     'description' => $role['description'],
-                    'created_at' => now(),
-                    'updated_at' => now(),
-                ]
-            );
+                    'created_at' => $now,
+                    'updated_at' => $now,
+                ]);
+            }
         }
     }
 }
